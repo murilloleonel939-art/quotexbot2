@@ -381,7 +381,81 @@ class Scanner:
                 },
             )
             self.on_event("outcome", updated)
+            self._apply_martingale(signal, result)
         return resolved
+
+    def _apply_martingale(self, signal: dict, result: str) -> None:
+        """Cierra el ciclo de la señal: G1 sólo si la entrada perdió.
+
+        Del Rey consolida hasta G1: si la entrada gana, el ciclo termina ahí y
+        **no** se abre martingala; si pierde, se dobla en la vela siguiente y el
+        ciclo se cierra con el resultado de esa segunda operación.
+        """
+        level = int(signal.get("level") or 0)
+        signal_id = int(signal["id"])
+        parent = signal.get("parent_id")
+
+        if level > 0:
+            # Es la martingala: cierra el ciclo de la señal padre.
+            target = int(parent) if parent else signal_id
+            cycle = "WIN_GALE" if result == "WIN" else "LOSS"
+            self.store.set_cycle_outcome(target, cycle)
+            self.on_event(
+                "cycle_closed", {"id": target, "gale": signal_id, "cycle": cycle}
+            )
+            return
+
+        if result == "WIN":
+            self.store.set_cycle_outcome(signal_id, "WIN")
+            self.on_event("cycle_closed", {"id": signal_id, "cycle": "WIN"})
+            return
+        if result != "LOSS":
+            self.store.set_cycle_outcome(signal_id, result)
+            return
+
+        levels = int(self.cfg.risk.get("martingale_levels", 0) or 0)
+        if not self.cfg.risk.get("martingale", False) or levels < 1:
+            self.store.set_cycle_outcome(signal_id, "LOSS")
+            self.on_event("cycle_closed", {"id": signal_id, "cycle": "LOSS"})
+            return
+
+        multiplier = float(self.cfg.risk.get("martingale_multiplier", 2.0) or 2.0)
+        amount = float(signal.get("amount") or self.cfg.risk.get("entry_amount", 1.0) or 1.0)
+        gale = {
+            "created_at": self.clock(),
+            "asset": signal["asset"],
+            "display": signal.get("display"),
+            "direction": signal["direction"],
+            "base": signal.get("base"),
+            "confirmacion": signal.get("confirmacion"),
+            "rsi": signal.get("rsi"),
+            "adx": signal.get("adx"),
+            "adx_approx": signal.get("adx_approx"),
+            "plus_di": signal.get("plus_di"),
+            "minus_di": signal.get("minus_di"),
+            "adx_ok": signal.get("adx_ok"),
+            "rsi_ok": signal.get("rsi_ok"),
+            "entry_price": None,
+            "entry_ts": int(signal["entry_ts"]) + 60,
+            "entry_time": signal.get("entry_time"),
+            "chart_path": signal.get("chart_path"),
+            "level": 1,
+            "amount": round(amount * multiplier, 2),
+            "status": "pending",
+            "mode": signal.get("mode", "paper"),
+            "reason": f"gale de {signal_id}",
+            "parent_id": signal_id,
+            "notes": "martingala G1",
+        }
+        gale_id = self.store.add_signal(gale)
+        self.store.log_event(
+            "gale_created",
+            {"parent": signal_id, "gale": gale_id, "amount": gale["amount"],
+             "entry_ts": gale["entry_ts"]},
+        )
+        self.on_event("gale_created", {"parent": signal_id, "gale": gale_id})
+        gale["id"] = gale_id
+        return
 
     def recalc_resolved(self, limit: int = 200) -> list[dict]:
         """Recalcula resultados ya guardados con el precio real de apertura.

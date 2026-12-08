@@ -537,3 +537,72 @@ def test_resolve_waits_when_ticks_do_not_cover_the_minute(tmp_path):
     market.payloads["TEST_otc"] = payload
     now[0] = entry_ts + 90
     assert scanner.resolve_pending() == []
+
+
+def _resolve_with(tmp_path, direction_green, prev_close, close):
+    """Emite una señal y la resuelve con precios concretos."""
+    candles = pattern(direction_green, 15 - direction_green)
+    scanner, store, market, events, now = make_scanner(tmp_path, {"TEST_otc": payload_from(candles)})
+    signal = scanner.cycle().signal
+    entry_ts = int(signal["entry_ts"])
+    prev = make_candle(entry_ts - 60, prev_close, prev_close)
+    cur = make_candle(entry_ts, prev_close, close)
+    market.payloads["TEST_otc"] = payload_from(candles + [prev, cur])
+    now[0] = entry_ts + 80
+    scanner.resolve_pending()
+    return scanner, store, market, now, signal, entry_ts
+
+
+def test_win_no_abre_martingala(tmp_path):
+    """Si la entrada gana, el ciclo cierra y NO se abre G1."""
+    _, store, _, _, signal, _ = _resolve_with(tmp_path, 12, 100.0, 100.5)  # CALL gana
+    rows = store.list_signals(limit=10)
+    assert len(rows) == 1
+    assert rows[0]["outcome"] == "WIN"
+    assert rows[0]["cycle_outcome"] == "WIN"
+
+
+def test_loss_abre_martingala_al_doble(tmp_path):
+    _, store, _, _, signal, entry_ts = _resolve_with(tmp_path, 12, 100.0, 99.5)  # CALL pierde
+    rows = sorted(store.list_signals(limit=10), key=lambda r: r["id"])
+    assert len(rows) == 2
+    parent, gale = rows
+    assert parent["outcome"] == "LOSS"
+    assert gale["level"] == 1
+    assert gale["parent_id"] == parent["id"]
+    assert gale["entry_ts"] == entry_ts + 60          # vela siguiente
+    assert gale["amount"] == pytest.approx(parent["amount"] * 2)
+    assert gale["status"] == "pending"
+
+
+def test_gale_win_cierra_el_ciclo_como_win(tmp_path):
+    """G1 gana -> el ciclo de la señal padre se registra como WIN_GALE."""
+    scanner, store, market, now, signal, entry_ts = _resolve_with(tmp_path, 12, 100.0, 99.5)
+    rows = sorted(store.list_signals(limit=10), key=lambda r: r["id"])
+    gale = rows[1]
+
+    # La martingala se resuelve en la vela siguiente y gana.
+    payload = dict(market.payloads["TEST_otc"])
+    payload["candles"] = payload["candles"] + [
+        [gale["entry_ts"], 99.5, 100.2, 100.2, 99.5, 1.0, gale["entry_ts"] + 59]
+    ]
+    market.payloads["TEST_otc"] = payload
+    now[0] = gale["entry_ts"] + 80
+    scanner.resolve_pending()
+
+    assert store.get_signal(gale["id"])["outcome"] == "WIN"
+    assert store.get_signal(signal["id"])["cycle_outcome"] == "WIN_GALE"
+
+
+def test_gale_loss_cierra_el_ciclo_como_loss(tmp_path):
+    scanner, store, market, now, signal, entry_ts = _resolve_with(tmp_path, 12, 100.0, 99.5)
+    gale = sorted(store.list_signals(limit=10), key=lambda r: r["id"])[1]
+    payload = dict(market.payloads["TEST_otc"])
+    payload["candles"] = payload["candles"] + [
+        [gale["entry_ts"], 99.5, 99.0, 99.6, 99.0, 1.0, gale["entry_ts"] + 59]
+    ]
+    market.payloads["TEST_otc"] = payload
+    now[0] = gale["entry_ts"] + 80
+    scanner.resolve_pending()
+    assert store.get_signal(gale["id"])["outcome"] == "LOSS"
+    assert store.get_signal(signal["id"])["cycle_outcome"] == "LOSS"

@@ -256,7 +256,10 @@
         .map((signal) => {
           const outcome = (signal.outcome || "").toUpperCase();
           const cls = outcome === "WIN" ? "win" : outcome === "LOSS" ? "loss" : outcome === "DOJI" ? "doji" : "pending";
-          const label = outcome || "pendiente";
+          const cycle = (signal.cycle_outcome || "").toUpperCase();
+          const gale = Number(signal.level || 0) > 0 ? " (G" + signal.level + ")" : "";
+          const label = (outcome || "pendiente") + gale +
+            (cycle === "WIN_GALE" ? " · ciclo WIN" : cycle === "LOSS" ? " · ciclo LOSS" : "");
           return (
             "<tr><td class='mono'>" + (signal.entry_ts ? new Date(Number(signal.entry_ts) * 1000).toLocaleTimeString([], {hour: "2-digit", minute: "2-digit"}) : "—") + "</td><td>" +
             (signal.asset || "") + "</td><td>" + (signal.direction || "") + "</td><td class='mono'>" +

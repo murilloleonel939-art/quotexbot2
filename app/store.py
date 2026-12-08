@@ -42,6 +42,8 @@ CREATE TABLE IF NOT EXISTS signals (
     outcome        TEXT,
     exit_price     REAL,
     resolved_at    REAL,
+    parent_id      INTEGER,
+    cycle_outcome  TEXT,
     mode           TEXT    DEFAULT 'paper',
     reason         TEXT,
     notes          TEXT
@@ -93,6 +95,8 @@ SIGNAL_FIELDS = (
     "outcome",
     "exit_price",
     "resolved_at",
+    "parent_id",
+    "cycle_outcome",
     "mode",
     "reason",
     "notes",
@@ -102,12 +106,25 @@ SIGNAL_FIELDS = (
 class Store:
     """Acceso a SQLite. Cada operación abre su propia conexión (WAL)."""
 
+    _EXTRA_COLUMNS = {
+        "parent_id": "INTEGER",
+        "cycle_outcome": "TEXT",
+    }
+
     def __init__(self, db_path: str | Path):
         self.path = Path(db_path)
         self.path.parent.mkdir(parents=True, exist_ok=True)
         self._init()
 
     # --- infraestructura --------------------------------------------------
+    def _migrate(self, conn: sqlite3.Connection) -> None:
+        """Añade columnas nuevas a bases creadas con una versión anterior."""
+        have = {row[1] for row in conn.execute("PRAGMA table_info(signals)")}
+        for name, sql_type in self._EXTRA_COLUMNS.items():
+            if name not in have:
+                conn.execute(f"ALTER TABLE signals ADD COLUMN {name} {sql_type}")
+        conn.commit()
+
     def _connect(self) -> sqlite3.Connection:
         conn = sqlite3.connect(self.path, timeout=30)
         conn.row_factory = sqlite3.Row
@@ -118,8 +135,11 @@ class Store:
     def _init(self) -> None:
         with self._connect() as conn:
             conn.executescript(SCHEMA)
+        with self._connect() as conn:
+            self._migrate(conn)
 
     # --- señales ----------------------------------------------------------
+
     def add_signal(self, data: dict[str, Any]) -> int:
         record = {key: data.get(key) for key in SIGNAL_FIELDS}
         record.setdefault("created_at", time.time())
@@ -195,6 +215,13 @@ class Store:
                 (resolved_at or time.time(), f"; no resuelta: {reason}", signal_id),
             )
 
+    def set_cycle_outcome(self, signal_id: int, cycle_outcome: str) -> None:
+        """Resultado del CICLO de una señal (entrada + martingala si la hubo)."""
+        with self._connect() as conn:
+            conn.execute(
+                "UPDATE signals SET cycle_outcome=? WHERE id=?", (cycle_outcome, signal_id)
+            )
+
     def last_signal(self) -> dict | None:
         with self._connect() as conn:
             row = conn.execute(
@@ -214,7 +241,7 @@ class Store:
     def stats(self) -> dict[str, Any]:
         with self._connect() as conn:
             rows = conn.execute(
-                "SELECT confirmacion, outcome FROM signals WHERE status='resolved'"
+                "SELECT confirmacion, outcome, cycle_outcome, level, amount FROM signals WHERE status='resolved'"
             ).fetchall()
         buckets: dict[str, dict[str, int]] = {}
         wins = losses = dojis = 0
@@ -232,6 +259,28 @@ class Store:
                 bucket["doji"] += 1
                 dojis += 1
             bucket["total"] += 1
+        # Resultado del CICLO (entrada + G1): es el criterio con el que Del Rey
+        # publica su 74%, no el acierto de la entrada suelta.
+        cycles = {"win": 0, "win_gale": 0, "loss": 0, "total": 0, "pnl": 0.0}
+        for row in rows:
+            cycle = (row["cycle_outcome"] or "").upper()
+            amount = float(row["amount"] or 0.0)
+            if cycle == "WIN":
+                cycles["win"] += 1
+                cycles["total"] += 1
+                cycles["pnl"] += amount * 0.85
+            elif cycle == "WIN_GALE":
+                cycles["win_gale"] += 1
+                cycles["total"] += 1
+                cycles["pnl"] += amount * 0.85
+            elif cycle == "LOSS":
+                cycles["loss"] += 1
+                cycles["total"] += 1
+                cycles["pnl"] -= amount
+        cycle_rate = (
+            100 * (cycles["win"] + cycles["win_gale"]) / cycles["total"] if cycles["total"] else None
+        )
+
         by_confirmation = []
         for key in sorted(buckets, key=lambda k: float(k)):
             b = buckets[key]
@@ -254,6 +303,15 @@ class Store:
             "doji": dojis,
             "win_rate": round(100.0 * wins / decided_total, 2) if decided_total else None,
             "by_confirmation": by_confirmation,
+            # Criterio Del Rey: entrada + martingala = un ciclo.
+            "cycles": {
+                "win": cycles["win"],
+                "win_gale": cycles["win_gale"],
+                "loss": cycles["loss"],
+                "total": cycles["total"],
+                "win_rate": round(cycle_rate, 2) if cycle_rate is not None else None,
+                "pnl": round(cycles["pnl"], 2),
+            },
         }
 
     # --- ajustes ----------------------------------------------------------
