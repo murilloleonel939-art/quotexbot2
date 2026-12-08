@@ -269,8 +269,15 @@ class Scanner:
                 continue
             series = candles_mod.parse_server_candles(payload.get("candles") or [])
             ticks = candles_mod.rebuild_from_ticks(payload.get("history") or [])
-            by_from: dict[int, dict] = {c["from"]: c for c in series}
-            by_from.update(ticks)
+            # Para resolver, la vela ya está CERRADA y el cierre autoritativo es el
+            # del servidor. El `history` de ticks puede venir truncado y su último
+            # tick no coincide con el cierre real: si se le deja pisar al servidor
+            # se inventan DOJI y se invierten resultados (medido: 11% de las velas
+            # diferían). Por eso aquí el servidor tiene prioridad y los ticks sólo
+            # sirven de respaldo cuando el servidor no tiene esa vela.
+            server_by_from: dict[int, dict] = {c["from"]: c for c in series}
+            by_from: dict[int, dict] = dict(ticks)
+            by_from.update(server_by_from)
             candle = by_from.get(int(entry_ts))
             if candle is None:
                 if now > float(entry_ts) + period * 10:
@@ -278,13 +285,46 @@ class Scanner:
                         "resolve_missing", {"id": signal["id"], "entry_ts": int(entry_ts)}
                     )
                 continue
-            result = self.outcome(signal["direction"], signal.get("entry_price"), candle["close"])
+            # Precio de entrada de referencia, de la MISMA fuente que el cierre,
+            # para que la comparación no mezcle un close de ticks con uno de servidor.
+            entry_ref = signal.get("entry_price")
+            prev = server_by_from.get(int(entry_ts) - period)
+            if prev is not None and prev.get("close") is not None:
+                entry_ref = prev["close"]
+            if (
+                signal.get("entry_price") is not None
+                and entry_ref is not None
+                and abs(float(entry_ref) - float(signal["entry_price"])) > 0
+            ):
+                self.store.log_event(
+                    "entry_price_corrected",
+                    {
+                        "id": signal["id"],
+                        "stored": signal["entry_price"],
+                        "server": entry_ref,
+                    },
+                )
+            result = self.outcome(signal["direction"], entry_ref, candle["close"])
             self.store.resolve_signal(int(signal["id"]), result, candle["close"], now)
             updated = dict(signal)
-            updated.update({"status": "resolved", "outcome": result, "exit_price": candle["close"]})
+            updated.update(
+                {
+                    "status": "resolved",
+                    "outcome": result,
+                    "exit_price": candle["close"],
+                    "entry_ref": entry_ref,
+                }
+            )
             resolved.append(updated)
             self.store.log_event(
-                "outcome", {"id": signal["id"], "outcome": result, "exit": candle["close"]}
+                "outcome",
+                {
+                    "id": signal["id"],
+                    "outcome": result,
+                    "entry": entry_ref,
+                    "exit": candle["close"],
+                    "source": "server" if int(entry_ts) in server_by_from else "ticks",
+                },
             )
             self.on_event("outcome", updated)
         return resolved

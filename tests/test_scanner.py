@@ -280,6 +280,74 @@ def test_resolve_pending_waits_for_candle_close(tmp_path):
     assert store.get_signal(result.signal["id"])["status"] == "pending"
 
 
+def test_resolve_uses_server_close_not_truncated_ticks(tmp_path):
+    """El `history` de ticks viene truncado y su último tick no es el cierre real.
+
+    Caso real: una señal PUT cuya vela de expiración cerró por encima del precio
+    de entrada (LOSS) quedaba registrada como DOJI porque el último tick
+    disponible coincidía con la entrada. El servidor manda.
+    """
+    candles = pattern(3, 12)  # 12 rojas -> PUT
+    scanner, store, market, events, now = make_scanner(
+        tmp_path, {"TEST_otc": payload_from(candles)}
+    )
+    signal = scanner.cycle().signal
+    assert signal["direction"] == "PUT"
+    entry_price = signal["entry_price"]
+    entry_ts = int(signal["entry_ts"])
+
+    # La vela de expiración CIERRA POR ENCIMA de la entrada -> PUT pierde.
+    real_close = entry_price + 0.25
+    expiring = make_candle(entry_ts, entry_price, real_close)
+    new_payload = payload_from(candles + [expiring])
+
+    # …pero los ticks se cortan antes del cierre y el último vale lo mismo que
+    # la entrada, que es lo que producía el DOJI falso.
+    new_payload["history"] = [
+        [entry_ts + 1, entry_price, 0],
+        [entry_ts + 30, entry_price, 0],
+        [entry_ts + 40, entry_price, 0],
+    ]
+    market.payloads["TEST_otc"] = new_payload
+    now[0] = entry_ts + 90
+
+    resolved = scanner.resolve_pending()
+    assert len(resolved) == 1
+    assert resolved[0]["outcome"] == "LOSS"
+    assert store.get_signal(signal["id"])["outcome"] == "LOSS"
+    # El cierre guardado es el del servidor, no el último tick truncado.
+    assert resolved[0]["exit_price"] == pytest.approx(real_close)
+    assert store.get_signal(signal["id"])["exit_price"] == pytest.approx(real_close)
+
+
+def test_resolve_entry_price_comes_from_same_source_as_close(tmp_path):
+    """Entrada y cierre se leen del servidor: mezclar fuentes invierte resultados."""
+    candles = pattern(12, 3)  # 12 verdes -> CALL
+    scanner, store, market, events, now = make_scanner(
+        tmp_path, {"TEST_otc": payload_from(candles)}
+    )
+    signal = scanner.cycle().signal
+    entry_ts = int(signal["entry_ts"])
+
+    # El servidor dice que la vela previa cerró 0.3 POR ENCIMA de lo guardado al
+    # emitir. Con el precio guardado esta CALL ganaría; con el del servidor pierde.
+    stored_entry = float(signal["entry_price"])
+    prev_server_close = stored_entry + 0.3
+    expiring_close = stored_entry + 0.1
+    prev_candle = make_candle(entry_ts - 60, prev_server_close, prev_server_close)
+    expiring = make_candle(entry_ts, prev_server_close, expiring_close)
+    payload = payload_from(candles + [prev_candle, expiring])
+    payload["history"] = []
+    market.payloads["TEST_otc"] = payload
+    now[0] = entry_ts + 90
+
+    resolved = scanner.resolve_pending()
+    assert resolved[0]["entry_ref"] == pytest.approx(prev_server_close)
+    assert resolved[0]["outcome"] == "LOSS"
+    kinds = [e.get("kind") for e in store.recent_events(limit=50)]
+    assert "entry_price_corrected" in kinds
+
+
 def test_emit_without_renderer_keeps_signal(tmp_path):
     payloads = {"TEST_otc": payload_from(pattern(12, 3))}
 
