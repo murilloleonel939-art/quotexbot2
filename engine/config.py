@@ -46,7 +46,7 @@ DEFAULTS: dict[str, Any] = {
         "stale_seconds": 45,
         # Margen tras el cierre de la vela antes de leer el resultado: evita
         # resolver con un cierre todavía parcial del servidor.
-        "resolve_grace": 20,
+        "resolve_grace": 8,
         # Pasado este tiempo sin poder resolver, la señal se marca `unresolved`
         # en vez de quedar `pending` para siempre.
         "resolve_give_up": 900,

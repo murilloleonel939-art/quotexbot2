@@ -197,7 +197,7 @@ class EngineService:
 
     def _await_resolution(self, signal_id: int, entry_ts: Any, timeout: float = 240.0) -> None:
         deadline = time.time() + timeout
-        self._sleep(max(0.0, (float(entry_ts) + 65) - time.time()) if entry_ts else 65)
+        self._sleep(max(0.0, (float(entry_ts) + 62) - time.time()) if entry_ts else 62)
         while time.time() < deadline and not self._stop.is_set():
             try:
                 assert self.scanner is not None
@@ -208,7 +208,7 @@ class EngineService:
                     return
             except Exception as exc:  # noqa: BLE001
                 self._on_event("resolve_error", {"error": str(exc)})
-            self._sleep(5)
+            self._sleep(3)
 
     # --- estado -----------------------------------------------------------
     def status(self) -> dict[str, Any]:
