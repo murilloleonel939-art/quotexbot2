@@ -191,3 +191,11 @@ def test_history_series_is_sorted_and_includes_forming(chart_payload):
     assert stamps == sorted(stamps)
     assert window.forming["from"] in stamps
     assert len(series) > len(window.closed)
+
+
+def test_next_entry_ts_no_cuelga_con_forming_invalido():
+    """Un `forming_from` absurdo no debe recorrer millones de minutos."""
+    import time as _t
+    entry, _ = mod.next_entry_ts(0, now=_t.time())
+    assert entry > _t.time()
+    assert entry - _t.time() <= 61

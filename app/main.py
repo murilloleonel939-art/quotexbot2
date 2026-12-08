@@ -70,6 +70,14 @@ def create_app(
 ) -> FastAPI:
     config = cfg or load_config(config_path)
     store = Store(config.data_dir / "quotexbot.db")
+
+    # Los ajustes guardados desde la UI sobreviven al reinicio del contenedor.
+    # Sin esto, cada redespliegue devolvía los valores por defecto (el límite
+    # diario volvía a 20 y el motor se detenía solo en mitad de la sesión).
+    _saved = store.get_setting("overrides")
+    if isinstance(_saved, dict) and _saved:
+        with contextlib.suppress(Exception):
+            apply_overrides(config, _saved)
     config.charts_dir.mkdir(parents=True, exist_ok=True)
     service = EngineService(config, store)
     should_autostart = (

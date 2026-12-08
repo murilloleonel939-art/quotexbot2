@@ -247,9 +247,11 @@ def next_entry_ts(
         entry = math.ceil(now / MINUTE) * MINUTE
     else:
         entry = forming_from + MINUTE
-        # Si el cálculo se retrasó y esa vela ya empezó, se pasa a la siguiente
-        # para no emitir una señal sin tiempo de reacción.
-        while entry - now < min_seconds:
-            entry += MINUTE
+        # Si el cálculo se retrasó y esa vela ya empezó, se salta a la siguiente
+        # para no emitir sin tiempo de reacción. Se calcula de una vez: un bucle
+        # con un `forming_from` inválido (0) recorrería millones de vueltas.
+        if entry - now < min_seconds:
+            steps = math.ceil((now + min_seconds - entry) / MINUTE)
+            entry += max(1, steps) * MINUTE
     stamp = time.strftime("%H:%M", time.gmtime(entry))
     return entry, stamp
