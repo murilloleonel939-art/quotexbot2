@@ -34,6 +34,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from app.store import Store
+from engine import candles as candles_mod
 from engine import risk as risk_mod
 from engine.config import Config, apply_overrides, load_config, save_settings
 from engine.service import EngineService
@@ -184,6 +185,29 @@ def create_app(
     @app.get("/api/events")
     def events(limit: int = Query(50, ge=1, le=500)) -> dict:
         return {"events": store.recent_events(limit=limit)}
+
+    @app.get("/api/chart/{asset}")
+    def chart_debug(asset: str, period: int = Query(60, ge=60, le=3600)) -> dict:
+        """Velas crudas del activo tal como las sirve el bróker (sólo lectura).
+
+        Sirve para auditar una señal: comparar el precio de entrada y el cierre
+        de la vela de expiración contra lo que realmente cotizó el mercado.
+        """
+        scanner = service.scanner
+        if scanner is None:
+            raise HTTPException(status_code=503, detail="motor no inicializado")
+        try:
+            payload = scanner.market.chart(asset, period)
+        except Exception as exc:  # noqa: BLE001
+            raise HTTPException(status_code=502, detail=f"bróker: {exc}") from exc
+        candles = candles_mod.parse_server_candles(payload.get("candles") or [])
+        return {
+            "asset": asset,
+            "period": period,
+            "count": len(candles),
+            "candles": candles,
+            "server_ts": time.time(),
+        }
 
     # --- ajustes ----------------------------------------------------------
     @app.get("/api/settings")
