@@ -133,7 +133,18 @@
     $("m-rsi").textContent = fmt(signal.rsi);
     $("m-adx").textContent = signal.adx === null || signal.adx === undefined ? "n/d" : fmt(signal.adx);
     $("m-entry").textContent = fmtPrice(signal.entry_price);
-    $("m-time").textContent = signal.entry_time ? ("entrar ahora · expira " + signal.entry_time + " UTC") : "—";
+    // La operación es la vela EN CURSO: se entra ya y expira al cierre.
+    // `entry_ts` es el inicio de esa vela; se muestra en hora LOCAL del usuario
+    // (el bot original mostraba hora de Brasilia y confundía).
+    const fmtLocal = (ts) => {
+      if (!ts) return "—";
+      const d = new Date(Number(ts) * 1000);
+      return d.toLocaleTimeString([], {hour: "2-digit", minute: "2-digit"});
+    };
+    const expira = signal.entry_ts ? Number(signal.entry_ts) + 60 : null;
+    $("m-time").textContent = expira
+      ? ("entrar ya · expira " + fmtLocal(expira) + " (tu hora)")
+      : "—";
     $("m-di").textContent = fmt(signal.plus_di) + " / " + fmt(signal.minus_di);
 
     const outcome = (signal.outcome || "").toUpperCase();
@@ -206,7 +217,7 @@
           const cls = outcome === "WIN" ? "win" : outcome === "LOSS" ? "loss" : outcome === "DOJI" ? "doji" : "pending";
           const label = outcome || "pendiente";
           return (
-            "<tr><td class='mono'>" + (signal.entry_time || hhmm(signal.entry_ts)) + "</td><td>" +
+            "<tr><td class='mono'>" + (signal.entry_ts ? new Date(Number(signal.entry_ts) * 1000).toLocaleTimeString([], {hour: "2-digit", minute: "2-digit"}) : "—") + "</td><td>" +
             (signal.asset || "") + "</td><td>" + (signal.direction || "") + "</td><td class='mono'>" +
             fmt(signal.confirmacion) + "</td><td class='" + cls + "'>" + label + "</td></tr>"
           );
