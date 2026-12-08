@@ -139,12 +139,19 @@ def _tick_parts(tick: Sequence) -> tuple[float, float] | None:
     return None
 
 
-def rebuild_from_ticks(history: Sequence[Sequence] | None) -> dict[int, dict]:
-    """Agrupa ticks por minuto y arma velas M1.
+def rebuild_from_ticks(
+    history: Sequence[Sequence] | None, period: int = MINUTE
+) -> dict[int, dict]:
+    """Agrupa ticks en velas del período pedido (60 s por defecto).
 
-    `open` = primer tick del minuto, `close` = último, `high`/`low` = extremos,
+    `open` = primer tick del bloque, `close` = último, `high`/`low` = extremos,
     `volume` = número de ticks. Ordena los ticks por timestamp antes de agrupar.
+
+    El servidor de Quotex sólo sirve velas de 60 s en `chart_notification/get`
+    (period 5 o 15 devuelven la lista vacía), así que las velas cortas hay que
+    construirlas aquí a partir de los ticks.
     """
+    period = max(1, int(period or MINUTE))
     parsed: list[tuple[float, float]] = []
     for tick in history or []:
         parts = _tick_parts(tick)
@@ -154,7 +161,7 @@ def rebuild_from_ticks(history: Sequence[Sequence] | None) -> dict[int, dict]:
 
     out: dict[int, dict] = {}
     for ts, price in parsed:
-        start = minute_from_ts(ts)
+        start = int(ts // period * period)
         candle = out.get(start)
         if candle is None:
             out[start] = {

@@ -210,7 +210,7 @@ def create_app(
             raise HTTPException(status_code=502, detail=f"bróker: {exc}") from exc
         candles = candles_mod.parse_server_candles(payload.get("candles") or [])
         history = payload.get("history") or []
-        ticks = candles_mod.rebuild_from_ticks(history)
+        ticks = candles_mod.rebuild_from_ticks(history, period)
         return {
             "asset": asset,
             "period": period,
