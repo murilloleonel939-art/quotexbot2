@@ -174,11 +174,11 @@ def test_next_entry_ts_is_the_forming_candle():
     assert label == "22:15"  # 1700000100 UTC = cierre de la vela en curso
 
 
-def test_next_entry_ts_rolls_over_when_too_late():
-    """Si queda muy poco tiempo para operar, se pasa a la vela siguiente."""
+def test_next_entry_ts_gives_none_when_too_late():
+    """Sin tiempo para abrir en la vela correcta no se emite señal."""
     forming = 1_700_000_040
-    entry, _ = mod.next_entry_ts(forming, now=forming + 55)  # quedan 5 s
-    assert entry == forming + 60
+    entry, label = mod.next_entry_ts(forming, now=forming + 55)  # quedan 5 s
+    assert entry is None and label is None
 
 
 def test_next_entry_ts_without_forming_candle():

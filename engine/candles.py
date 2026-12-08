@@ -254,7 +254,11 @@ def next_entry_ts(
     elif (forming_from + MINUTE) - now >= min_seconds:
         entry = forming_from
     else:
-        entry = forming_from + MINUTE
+        # Queda demasiado poco para abrir dentro de la vela correcta. Se
+        # devuelve None: es preferible no emitir a emitir una señal que ya nace
+        # fuera de tiempo (antes se saltaba a la vela siguiente con el precio
+        # de la anterior, y el usuario operaba el minuto equivocado).
+        return None, None
     expiry = entry + MINUTE
     stamp = time.strftime("%H:%M", time.gmtime(expiry))
     return entry, stamp

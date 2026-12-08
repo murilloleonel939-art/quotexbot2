@@ -133,18 +133,11 @@
     $("m-rsi").textContent = fmt(signal.rsi);
     $("m-adx").textContent = signal.adx === null || signal.adx === undefined ? "n/d" : fmt(signal.adx);
     $("m-entry").textContent = fmtPrice(signal.entry_price);
-    // La operación es la vela EN CURSO: se entra ya y expira al cierre.
-    // `entry_ts` es el inicio de esa vela; se muestra en hora LOCAL del usuario
-    // (el bot original mostraba hora de Brasilia y confundía).
-    const fmtLocal = (ts) => {
-      if (!ts) return "—";
-      const d = new Date(Number(ts) * 1000);
-      return d.toLocaleTimeString([], {hour: "2-digit", minute: "2-digit"});
-    };
-    const expira = signal.entry_ts ? Number(signal.entry_ts) + 60 : null;
-    $("m-time").textContent = expira
-      ? ("entrar ya · expira " + fmtLocal(expira) + " (tu hora)")
-      : "—";
+    // La operación es la vela EN CURSO: `entry_ts` es su minuto de apertura y
+    // expira 60 s después. Se muestran AMBOS en hora local del usuario, con los
+    // segundos que quedan para abrir (el original mostraba hora de Brasilia y
+    // sólo el cierre, lo que llevaba a entrar una vela tarde).
+    $("m-time").textContent = window.__fmtEntry(signal) || "—";
     $("m-di").textContent = fmt(signal.plus_di) + " / " + fmt(signal.minus_di);
 
     const outcome = (signal.outcome || "").toUpperCase();
@@ -163,6 +156,7 @@
       img.style.display = "none";
     }
 
+    state.lastSignal = signal;
     state.countdownTarget = signal.status === "pending" ? Number(signal.entry_ts) : null;
     tickCountdown();
   }
@@ -175,7 +169,10 @@
       return;
     }
     const seconds = Math.round(target - Date.now() / 1000);
-    el.textContent = seconds > 0 ? "entra en " + seconds + " s" : "en juego (" + Math.abs(seconds) + " s)";
+    el.textContent = seconds > 0 ? "abre en " + seconds + " s" : "en juego (" + Math.abs(seconds) + " s)";
+    // La línea de la ventana de entrada también envejece: se refresca aquí para
+    // que los segundos restantes no se queden congelados.
+    if (state.lastSignal) $("m-time").textContent = window.__fmtEntry(state.lastSignal);
   }
 
   function renderStats(stats) {

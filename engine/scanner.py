@@ -166,6 +166,10 @@ class Scanner:
 
         self.on_event("phase", {"phase": "confirming", "asset": best.instrument.symbol})
         signal = self.emit(best, decision)
+        if signal is None:
+            return CycleResult(
+                emitted=False, scanned=scanned, candidates=summaries, reason="sin_tiempo_entrada"
+            )
         return CycleResult(
             emitted=True,
             scanned=scanned,
@@ -183,6 +187,9 @@ class Scanner:
             candidate.window.forming["from"] if candidate.window.forming else None,
             now,
         )
+        if entry_ts is None:
+            self.on_event("phase", {"phase": "idle", "reason": "sin_tiempo_entrada"})
+            return None
         chart_series = list(candidate.window.closed)
         if candidate.window.forming:
             chart_series.append(candidate.window.forming)
