@@ -195,7 +195,7 @@ def create_app(
         return {"events": store.recent_events(limit=limit)}
 
     @app.get("/api/chart/{asset}")
-    def chart_debug(asset: str, period: int = Query(60, ge=60, le=3600)) -> dict:
+    def chart_debug(asset: str, period: int = Query(60, ge=5, le=3600)) -> dict:
         """Velas crudas del activo tal como las sirve el bróker (sólo lectura).
 
         Sirve para auditar una señal: comparar el precio de entrada y el cierre
