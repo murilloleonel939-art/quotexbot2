@@ -169,6 +169,11 @@ class EngineService:
                 self.phase = "searching"
                 self._on_event("phase", {"phase": "searching"})
                 resolved = self.scanner.resolve_pending()
+                # Repaso de las recién resueltas: el servidor puede consolidar
+                # el cierre de una vela minutos después de publicarla.
+                reconciled = self.scanner.reconcile_recent(minutes=20)
+                if reconciled:
+                    self._on_event("reconcile", {"changed": len(reconciled)})
                 result = self.scanner.cycle()
                 if result.signal:
                     self.phase = "result"

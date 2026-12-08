@@ -260,7 +260,7 @@ class Scanner:
         # Margen tras el cierre: si se consulta en el instante exacto, el servidor
         # puede devolver la vela con un cierre todavía parcial. Se espera un poco
         # para leer el cierre definitivo.
-        grace = float(self.cfg.engine.get("resolve_grace", 6) or 6)
+        grace = float(self.cfg.engine.get("resolve_grace", 20) or 20)
         # Si en este plazo no se pudo resolver, se marca `unresolved` en vez de
         # dejarla `pending` eternamente contaminando el historial.
         give_up = float(self.cfg.engine.get("resolve_give_up", 900) or 900)
@@ -285,9 +285,12 @@ class Scanner:
             # diferían). Por eso aquí el servidor tiene prioridad y los ticks sólo
             # sirven de respaldo cuando el servidor no tiene esa vela.
             server_by_from: dict[int, dict] = {c["from"]: c for c in series}
-            by_from: dict[int, dict] = dict(ticks)
-            by_from.update(server_by_from)
-            candle = by_from.get(int(entry_ts))
+            # El resultado se lee SOLO de la vela consolidada del servidor. Los
+            # ticks no sirven aquí: en el minuto siguiente al cierre el servidor
+            # todavía no ha consolidado la vela y una reconstrucción por ticks da
+            # un cierre que luego cambia (medido: la vela previa pasó de 0.83093
+            # a 0.83122 un minuto después, invirtiendo el resultado).
+            candle = server_by_from.get(int(entry_ts))
             if candle is None:
                 if now > float(entry_ts) + give_up:
                     self.store.log_event(
@@ -389,6 +392,62 @@ class Scanner:
                     "entry_before": signal.get("entry_price"),
                     "entry_now": entry_ref,
                     "exit": candle["close"],
+                },
+            )
+            updated = dict(signal)
+            updated.update({"outcome": result, "entry_price": entry_ref, "exit_price": candle["close"]})
+            changed.append(updated)
+        return changed
+
+    def reconcile_recent(self, minutes: float = 20) -> list[dict]:
+        """Repasa las señales resueltas hace poco por si el servidor consolidó
+        las velas después de haberlas leído.
+
+        Quotex no publica el cierre definitivo de una vela en el instante en que
+        termina: minutos más tarde puede corregirlo. Este repaso garantiza que el
+        historial termine reflejando el cierre consolidado.
+        """
+        period = int(self.cfg.engine.get("timeframe", 60) or 60)
+        now = self.clock()
+        cutoff = now - float(minutes) * 60
+        changed: list[dict] = []
+        for signal in self.store.resolved_signals(limit=100):
+            resolved_at = signal.get("resolved_at") or 0
+            if float(resolved_at) < cutoff:
+                continue
+            entry_ts = signal.get("entry_ts")
+            if not entry_ts:
+                continue
+            try:
+                payload = self.market.chart(signal["asset"], period)
+            except Exception:  # noqa: BLE001
+                continue
+            rows = {c["from"]: c for c in candles_mod.parse_server_candles(payload.get("candles") or [])}
+            candle = rows.get(int(entry_ts))
+            prev = rows.get(int(entry_ts) - period)
+            if candle is None or prev is None:
+                continue
+            entry_ref = prev["close"]
+            result = self.outcome(signal["direction"], entry_ref, candle["close"])
+            if (
+                result == signal.get("outcome")
+                and abs(float(signal.get("entry_price") or 0) - float(entry_ref)) < 1e-9
+                and abs(float(signal.get("exit_price") or 0) - float(candle["close"])) < 1e-9
+            ):
+                continue
+            self.store.resolve_signal(
+                int(signal["id"]), result, candle["close"], entry_price=entry_ref
+            )
+            self.store.log_event(
+                "outcome_reconciled",
+                {
+                    "id": signal["id"],
+                    "from": signal.get("outcome"),
+                    "to": result,
+                    "entry_before": signal.get("entry_price"),
+                    "entry_now": entry_ref,
+                    "exit_before": signal.get("exit_price"),
+                    "exit_now": candle["close"],
                 },
             )
             updated = dict(signal)

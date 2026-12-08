@@ -296,7 +296,7 @@ def test_resolve_waits_for_grace_after_close(tmp_path):
     assert scanner.resolve_pending() == []
     assert store.get_signal(signal["id"])["status"] == "pending"
 
-    now[0] = closed_at + 7  # pasado el margen
+    now[0] = closed_at + 25  # pasado el margen
     assert scanner.resolve_pending() != []
 
 
@@ -306,7 +306,7 @@ def test_stuck_signal_becomes_unresolved_not_pending_forever(tmp_path):
     scanner, store, market, _, now = make_scanner(tmp_path, payloads)
     signal = scanner.cycle().signal
     market.fail_assets.add("TEST_otc")  # el chart deja de responder
-    now[0] = int(signal["entry_ts"]) + 60 + 7
+    now[0] = int(signal["entry_ts"]) + 60 + 25
     assert scanner.resolve_pending() == []
     assert store.get_signal(signal["id"])["status"] == "pending"
 
@@ -440,3 +440,60 @@ def test_recalc_resolved_fixes_offset_entry(tmp_path):
 
     # Idempotente: una segunda pasada no cambia nada.
     assert scanner.recalc_resolved() == []
+
+
+def test_resolve_ignores_unconsolidated_ticks_until_server_has_candle(tmp_path):
+    """Si el servidor aún no publicó la vela, se espera: los ticks mienten."""
+    candles = pattern(12, 3)
+    scanner, store, market, _, now = make_scanner(tmp_path, {"TEST_otc": payload_from(candles)})
+    signal = scanner.cycle().signal
+    entry_ts = int(signal["entry_ts"])
+
+    # El servidor todavía NO tiene la vela de expiración; sólo hay ticks.
+    payload = payload_from(candles)
+    payload["history"] = [[entry_ts + 5, 99.0, 0], [entry_ts + 40, 120.0, 0]]
+    market.payloads["TEST_otc"] = payload
+    now[0] = entry_ts + 60 + 25
+    assert scanner.resolve_pending() == []
+    assert store.get_signal(signal["id"])["status"] == "pending"
+
+    # Cuando el servidor publica la vela, se resuelve con SU cierre.
+    real = make_candle(entry_ts, signal["entry_price"], signal["entry_price"] + 0.4)
+    market.payloads["TEST_otc"] = payload_from(candles + [real])
+    now[0] = entry_ts + 60 + 60
+    resolved = scanner.resolve_pending()
+    assert len(resolved) == 1
+    assert resolved[0]["exit_price"] == pytest.approx(signal["entry_price"] + 0.4)
+
+
+def test_reconcile_recent_corrects_late_consolidation(tmp_path):
+    """El servidor corrige una vela minutos después; el repaso lo refleja."""
+    candles = pattern(12, 3)  # CALL
+    scanner, store, market, _, now = make_scanner(tmp_path, {"TEST_otc": payload_from(candles)})
+    signal = scanner.cycle().signal
+    entry_ts = int(signal["entry_ts"])
+
+    # Primera lectura (aún no consolidada): el cierre da WIN.
+    entry_a = 100.0
+    exit_a = 100.4
+    prev_a = make_candle(entry_ts - 60, entry_a, entry_a)
+    cur_a = make_candle(entry_ts, entry_a, exit_a)
+    market.payloads["TEST_otc"] = payload_from(candles + [prev_a, cur_a])
+    now[0] = entry_ts + 80
+    scanner.resolve_pending()
+    assert store.get_signal(signal["id"])["outcome"] == "WIN"
+
+    # Consolidación posterior: la apertura real era más alta y el cierre más
+    # bajo, así que un CALL pierde.
+    entry_b = 100.8
+    exit_b = 100.5
+    prev_b = make_candle(entry_ts - 60, entry_b, entry_b)
+    cur_b = make_candle(entry_ts, entry_b, exit_b)
+    market.payloads["TEST_otc"] = payload_from(candles + [prev_b, cur_b])
+    now[0] = entry_ts + 200
+    changed = scanner.reconcile_recent(minutes=20)
+    assert len(changed) == 1
+    row = store.get_signal(signal["id"])
+    assert row["outcome"] == "LOSS"
+    assert row["entry_price"] == pytest.approx(entry_b)
+    assert row["exit_price"] == pytest.approx(exit_b)
