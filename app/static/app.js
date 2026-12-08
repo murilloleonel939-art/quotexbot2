@@ -57,14 +57,18 @@
     if (!signal || !signal.entry_ts) return "—";
     const start = Number(signal.entry_ts);
     const end = start + 60;
-    const left = Math.round(end - Date.now() / 1000);
+    const now = Date.now() / 1000;
     if (signal.status && signal.status !== "pending") {
       return "abrió " + hhmmssLocal(start) + " · expiró " + hhmmssLocal(end);
     }
-    if (left <= 0) {
-      return "ventana cerrada (" + hhmmssLocal(start) + "–" + hhmmssLocal(end) + ")";
+    if (now < start) {
+      return "ABRIR A LAS " + hhmmssLocal(start) + " · expira " + hhmmssLocal(end) +
+             " · faltan " + Math.round(start - now) + "s para abrir";
     }
-    return "ABRIR YA (" + hhmmssLocal(start) + ") · expira " + hhmmssLocal(end) + " · quedan " + left + "s";
+    if (now < end) {
+      return "EN JUEGO · cierra " + hhmmssLocal(end) + " · quedan " + Math.round(end - now) + "s";
+    }
+    return "cerrada (" + hhmmssLocal(start) + "–" + hhmmssLocal(end) + ")";
   }
 
   function fmt(value, digits) {

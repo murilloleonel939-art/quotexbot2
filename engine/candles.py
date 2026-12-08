@@ -228,37 +228,28 @@ def history_series(window: Window, extra_candles: Sequence[dict] | None = None) 
 
 
 def next_entry_ts(
-    forming_from: int | None, now: float, min_seconds: float = 15.0
+    forming_from: int | None, now: float, min_seconds: float = 5.0
 ) -> tuple[int, str]:
-    """Vela de la operación: la que YA se está formando.
+    """Vela de la operación: la SIGUIENTE a la que se está formando.
 
-    Devuelve `(from_de_la_vela, "HH:MM" UTC de expiración)`.
+    Da al usuario unos 60 s de antelación para abrir la operación en el bróker,
+    que es lo que hace falta en uso real.
 
-    Evidencia (50 señales del bot original): `proxima_vela.timestamp` es
-    `velas[15].from + 60` en 44/50 casos, es decir el **cierre** de la vela en
-    curso, no el inicio de la siguiente. La operación entra en el momento del
-    análisis y expira al cierre de esa misma vela, con `preco_entrada` = cierre
-    de `velas[14]` (su apertura).
-
-    Entrar una vela más tarde hundía el acierto medido del 70% al 45%, así que
-    sólo se salta a la siguiente vela si queda muy poco tiempo para operar:
-
-        entry = forming_from            si (forming+60) - now >= min_seconds
-              = forming_from + 60       en caso contrario
+    El precio de entrada NO se fija aquí: se toma del cierre de la vela
+    inmediatamente anterior cuando la vela de operación ya empezó (ver
+    `Scanner.resolve_pending`), de modo que el resultado se calcula con el
+    precio al que realmente se abre, no con uno de hace dos velas.
     """
     import math
     import time
 
     if forming_from is None:
         entry = math.ceil(now / MINUTE) * MINUTE
-    elif (forming_from + MINUTE) - now >= min_seconds:
-        entry = forming_from
     else:
-        # Queda demasiado poco para abrir dentro de la vela correcta. Se
-        # devuelve None: es preferible no emitir a emitir una señal que ya nace
-        # fuera de tiempo (antes se saltaba a la vela siguiente con el precio
-        # de la anterior, y el usuario operaba el minuto equivocado).
-        return None, None
-    expiry = entry + MINUTE
-    stamp = time.strftime("%H:%M", time.gmtime(expiry))
+        entry = forming_from + MINUTE
+        # Si el cálculo se retrasó y esa vela ya empezó, se pasa a la siguiente
+        # para no emitir una señal sin tiempo de reacción.
+        while entry - now < min_seconds:
+            entry += MINUTE
+    stamp = time.strftime("%H:%M", time.gmtime(entry))
     return entry, stamp
