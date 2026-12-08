@@ -171,9 +171,13 @@ class EngineService:
                 resolved = self.scanner.resolve_pending()
                 # Repaso de las recién resueltas: el servidor puede consolidar
                 # el cierre de una vela minutos después de publicarla.
-                reconciled = self.scanner.reconcile_recent(minutes=20)
-                if reconciled:
-                    self._on_event("reconcile", {"changed": len(reconciled)})
+                # Repaso cada 5 ciclos: consultar el bróker cuesta una petición
+                # por señal y no hace falta repetirlo cada minuto.
+                self._cycles = getattr(self, "_cycles", 0) + 1
+                if self._cycles % 5 == 0:
+                    reconciled = self.scanner.reconcile_recent(minutes=25)
+                    if reconciled:
+                        self._on_event("reconcile", {"changed": len(reconciled)})
                 result = self.scanner.cycle()
                 if result.signal:
                     self.phase = "result"

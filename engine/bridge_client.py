@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import itertools
 import json
+import threading
 import time
 from typing import Any, Callable
 
@@ -43,6 +44,11 @@ class BridgeClient:
         self._ids = itertools.count(1)
         self._events: list[dict] = []
         self._log = logger or (lambda msg: None)
+        # El socket es único y `recv` no admite dos lectores a la vez. La API
+        # (auditoría, recálculo) y el bucle del motor pueden pedir a la vez, así
+        # que se serializa: sin esto, una consulta externa rompe un ciclo con
+        # "cannot call recv while another thread is already running recv".
+        self._lock = threading.Lock()
 
     # --- ciclo de vida ----------------------------------------------------
     @property
@@ -100,7 +106,14 @@ class BridgeClient:
             raise BridgeError(f"mensaje de bridge inválido: {raw[:120]!r}") from exc
 
     def request(self, cmd: str, timeout: float | None = None, **fields: Any) -> dict:
-        """Envía un comando y espera la respuesta con el mismo `id`."""
+        """Envía un comando y espera la respuesta con el mismo `id`.
+
+        Serializado con un lock: el socket del bridge sólo admite un lector.
+        """
+        with self._lock:
+            return self._request_locked(cmd, timeout, **fields)
+
+    def _request_locked(self, cmd: str, timeout: float | None = None, **fields: Any) -> dict:
         timeout = self.default_timeout if timeout is None else timeout
         req_id = next(self._ids)
         payload = {"id": req_id, "cmd": cmd, **fields}
