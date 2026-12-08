@@ -227,23 +227,34 @@ def history_series(window: Window, extra_candles: Sequence[dict] | None = None) 
     return [series[k] for k in sorted(series)]
 
 
-def next_entry_ts(forming_from: int | None, now: float) -> tuple[int, str]:
-    """Vela de entrada: la siguiente a la que se está formando.
+def next_entry_ts(
+    forming_from: int | None, now: float, min_seconds: float = 15.0
+) -> tuple[int, str]:
+    """Vela de la operación: la que YA se está formando.
 
-    Devuelve `(epoch_de_inicio, "HH:MM" en UTC)`. Si el minuto ya pasó (el
-    cálculo se demoró), se toma el siguiente límite de minuto:
+    Devuelve `(from_de_la_vela, "HH:MM" UTC de expiración)`.
 
-        entry = max(forming_from + 60, ceil(now / 60) * 60)
+    Evidencia (50 señales del bot original): `proxima_vela.timestamp` es
+    `velas[15].from + 60` en 44/50 casos, es decir el **cierre** de la vela en
+    curso, no el inicio de la siguiente. La operación entra en el momento del
+    análisis y expira al cierre de esa misma vela, con `preco_entrada` = cierre
+    de `velas[14]` (su apertura).
 
-    Evidencia: en 44/50 señales capturadas `proxima_vela.timestamp` era
-    `velas[15].from + 60`; en las 6 restantes `+ 120` (el cálculo cruzó el
-    límite del minuto).
+    Entrar una vela más tarde hundía el acierto medido del 70% al 45%, así que
+    sólo se salta a la siguiente vela si queda muy poco tiempo para operar:
+
+        entry = forming_from            si (forming+60) - now >= min_seconds
+              = forming_from + 60       en caso contrario
     """
     import math
     import time
 
-    now_minute = math.ceil(now / MINUTE) * MINUTE
-    base = (forming_from + MINUTE) if forming_from else now_minute
-    entry = max(base, now_minute)
-    stamp = time.strftime("%H:%M", time.gmtime(entry))
+    if forming_from is None:
+        entry = math.ceil(now / MINUTE) * MINUTE
+    elif (forming_from + MINUTE) - now >= min_seconds:
+        entry = forming_from
+    else:
+        entry = forming_from + MINUTE
+    expiry = entry + MINUTE
+    stamp = time.strftime("%H:%M", time.gmtime(expiry))
     return entry, stamp

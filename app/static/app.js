@@ -133,7 +133,7 @@
     $("m-rsi").textContent = fmt(signal.rsi);
     $("m-adx").textContent = signal.adx === null || signal.adx === undefined ? "n/d" : fmt(signal.adx);
     $("m-entry").textContent = fmtPrice(signal.entry_price);
-    $("m-time").textContent = (signal.entry_time || "—") + " → " + (signal.entry_time ? "+1 velo" : "—");
+    $("m-time").textContent = signal.entry_time ? ("entrar ahora · expira " + signal.entry_time + " UTC") : "—";
     $("m-di").textContent = fmt(signal.plus_di) + " / " + fmt(signal.minus_di);
 
     const outcome = (signal.outcome || "").toUpperCase();

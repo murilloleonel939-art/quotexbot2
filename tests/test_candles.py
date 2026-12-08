@@ -162,17 +162,23 @@ def test_window_from_invalid_payload():
         mod.window_from_payload("nope")
 
 
-def test_next_entry_ts_is_next_candle():
+def test_next_entry_ts_is_the_forming_candle():
+    """La operación es la vela EN CURSO; el label es su cierre (expiración).
+
+    Evidencia: `proxima_vela.timestamp` del bot original es `velas[15].from + 60`,
+    o sea el cierre de la vela en formación.
+    """
     forming = 1_700_000_040
     entry, label = mod.next_entry_ts(forming, now=1_700_000_050)
-    assert entry == forming + 60
-    assert label == "22:15"  # 1700000100 UTC
+    assert entry == forming
+    assert label == "22:15"  # 1700000100 UTC = cierre de la vela en curso
 
 
-def test_next_entry_ts_skips_passed_minute():
+def test_next_entry_ts_rolls_over_when_too_late():
+    """Si queda muy poco tiempo para operar, se pasa a la vela siguiente."""
     forming = 1_700_000_040
-    entry, _ = mod.next_entry_ts(forming, now=forming + 75)
-    assert entry == forming + 120
+    entry, _ = mod.next_entry_ts(forming, now=forming + 55)  # quedan 5 s
+    assert entry == forming + 60
 
 
 def test_next_entry_ts_without_forming_candle():

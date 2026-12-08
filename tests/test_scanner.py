@@ -449,8 +449,9 @@ def test_resolve_ignores_unconsolidated_ticks_until_server_has_candle(tmp_path):
     signal = scanner.cycle().signal
     entry_ts = int(signal["entry_ts"])
 
-    # El servidor todavía NO tiene la vela de expiración; sólo hay ticks.
-    payload = payload_from(candles)
+    # El servidor todavía NO tiene la vela de expiración (es la que se estaba
+    # formando al emitir); sólo hay ticks, que no sirven para el resultado.
+    payload = payload_from(candles[:-1])
     payload["history"] = [[entry_ts + 5, 99.0, 0], [entry_ts + 40, 120.0, 0]]
     market.payloads["TEST_otc"] = payload
     now[0] = entry_ts + 60 + 25
