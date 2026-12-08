@@ -45,6 +45,28 @@
     return body;
   }
 
+  // Hora local HH:MM:SS a partir de un epoch en segundos.
+  function hhmmssLocal(ts) {
+    const d = new Date(Number(ts) * 1000);
+    return d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+  }
+
+  // Ventana de entrada en hora local. `entry_ts` es el INICIO de la vela que se
+  // opera (no el cierre, como mostraba el bot original) y expira 60 s después.
+  function fmtEntry(signal) {
+    if (!signal || !signal.entry_ts) return "—";
+    const start = Number(signal.entry_ts);
+    const end = start + 60;
+    const left = Math.round(end - Date.now() / 1000);
+    if (signal.status && signal.status !== "pending") {
+      return "abrió " + hhmmssLocal(start) + " · expiró " + hhmmssLocal(end);
+    }
+    if (left <= 0) {
+      return "ventana cerrada (" + hhmmssLocal(start) + "–" + hhmmssLocal(end) + ")";
+    }
+    return "ABRIR YA (" + hhmmssLocal(start) + ") · expira " + hhmmssLocal(end) + " · quedan " + left + "s";
+  }
+
   function fmt(value, digits) {
     if (value === null || value === undefined) return "—";
     const number = Number(value);
@@ -137,7 +159,7 @@
     // expira 60 s después. Se muestran AMBOS en hora local del usuario, con los
     // segundos que quedan para abrir (el original mostraba hora de Brasilia y
     // sólo el cierre, lo que llevaba a entrar una vela tarde).
-    $("m-time").textContent = window.__fmtEntry(signal) || "—";
+    $("m-time").textContent = fmtEntry(signal);
     $("m-di").textContent = fmt(signal.plus_di) + " / " + fmt(signal.minus_di);
 
     const outcome = (signal.outcome || "").toUpperCase();
@@ -172,7 +194,7 @@
     el.textContent = seconds > 0 ? "abre en " + seconds + " s" : "en juego (" + Math.abs(seconds) + " s)";
     // La línea de la ventana de entrada también envejece: se refresca aquí para
     // que los segundos restantes no se queden congelados.
-    if (state.lastSignal) $("m-time").textContent = window.__fmtEntry(state.lastSignal);
+    if (state.lastSignal) $("m-time").textContent = fmtEntry(state.lastSignal);
   }
 
   function renderStats(stats) {
@@ -198,6 +220,16 @@
         );
       })
       .join("");
+  }
+
+  async function loadStats() {
+    try {
+      const stats = await api("/api/stats");
+      renderStats(stats);
+    } catch (error) {
+      // el contador se queda como esté; no se disfraza de caída de API
+      console.warn("stats", error);
+    }
   }
 
   async function loadSignals() {
@@ -247,11 +279,20 @@
   }
 
   async function loadStatus() {
+    let status;
     try {
-      const status = await api("/api/status");
-      renderStatus(status);
+      status = await api("/api/status");
     } catch (error) {
       $("phase-text").textContent = "API no disponible";
+      return;
+    }
+    // El pintado va FUERA del try: un error de render no debe aparecer como
+    // "API no disponible" (así se enmascaró un bug real del frontend).
+    try {
+      renderStatus(status);
+    } catch (error) {
+      console.error("renderStatus", error);
+      $("phase-text").textContent = "error al pintar el estado";
     }
   }
 
@@ -379,5 +420,7 @@
     setInterval(loadStatus, 4000);
     setInterval(tickCountdown, 1000);
     setInterval(loadSignals, 20000);
+    setInterval(loadStats, 20000);
+    loadStats();
   });
 })();
