@@ -194,6 +194,35 @@ def create_app(
     def events(limit: int = Query(50, ge=1, le=500)) -> dict:
         return {"events": store.recent_events(limit=limit)}
 
+    @app.get("/api/instruments")
+    def instruments() -> dict:
+        """Universo OTC con payout y el recorte que aplica el motor."""
+        scanner = service.scanner
+        if scanner is None:
+            raise HTTPException(status_code=503, detail="motor no inicializado")
+        try:
+            rows = scanner.market.instruments()
+        except Exception as exc:  # noqa: BLE001
+            raise HTTPException(status_code=502, detail=f"bróker: {exc}") from exc
+        all_otc = [r for r in rows if getattr(r, "is_otc", False)]
+        selected = scanner.assets()
+        chosen = {i.symbol for i in selected}
+        return {
+            "otc_total": len(all_otc),
+            "selected_count": len(selected),
+            "selected": [
+                {"symbol": i.symbol, "payout": i.payout, "klass": i.klass} for i in selected
+            ],
+            "all_otc": sorted(
+                (
+                    {"symbol": r.symbol, "payout": r.payout, "klass": r.klass,
+                     "selected": r.symbol in chosen}
+                    for r in all_otc
+                ),
+                key=lambda x: (-x["payout"], x["symbol"]),
+            ),
+        }
+
     @app.get("/api/chart/{asset}")
     def chart_debug(asset: str, period: int = Query(60, ge=5, le=3600)) -> dict:
         """Velas crudas del activo tal como las sirve el bróker (sólo lectura).
