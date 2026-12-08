@@ -246,7 +246,7 @@
 
   async function loadSignals() {
     try {
-      const data = await api("/api/signals?limit=20");
+      const data = await api("/api/signals?limit=10");
       const body = $("history-body");
       if (!data.signals.length) {
         body.innerHTML = '<tr><td colspan="5" class="muted">Sin operaciones todavía.</td></tr>';
