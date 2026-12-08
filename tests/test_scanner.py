@@ -280,6 +280,43 @@ def test_resolve_pending_waits_for_candle_close(tmp_path):
     assert store.get_signal(result.signal["id"])["status"] == "pending"
 
 
+def test_resolve_waits_for_grace_after_close(tmp_path):
+    """No se resuelve en el instante exacto: el servidor puede dar cierre parcial."""
+    candles = pattern(12, 3)
+    scanner, store, market, _, now = make_scanner(tmp_path, {"TEST_otc": payload_from(candles)})
+    signal = scanner.cycle().signal
+    entry_ts = int(signal["entry_ts"])
+    closed_at = entry_ts + 60
+
+    # La vela de expiración ya está en el payload del servidor.
+    entry_candle = make_candle(entry_ts, signal["entry_price"], signal["entry_price"] + 0.4)
+    market.payloads["TEST_otc"] = payload_from(candles + [entry_candle])
+
+    now[0] = closed_at + 1  # acaba de cerrar
+    assert scanner.resolve_pending() == []
+    assert store.get_signal(signal["id"])["status"] == "pending"
+
+    now[0] = closed_at + 7  # pasado el margen
+    assert scanner.resolve_pending() != []
+
+
+def test_stuck_signal_becomes_unresolved_not_pending_forever(tmp_path):
+    """Si el activo desaparece, la señal no debe quedarse `pending` para siempre."""
+    payloads = {"TEST_otc": payload_from(pattern(12, 3))}
+    scanner, store, market, _, now = make_scanner(tmp_path, payloads)
+    signal = scanner.cycle().signal
+    market.fail_assets.add("TEST_otc")  # el chart deja de responder
+    now[0] = int(signal["entry_ts"]) + 60 + 7
+    assert scanner.resolve_pending() == []
+    assert store.get_signal(signal["id"])["status"] == "pending"
+
+    now[0] = int(signal["entry_ts"]) + 60 + 1000  # pasado el give_up
+    scanner.resolve_pending()
+    row = store.get_signal(signal["id"])
+    assert row["status"] == "unresolved"
+    assert row["outcome"] == "UNKNOWN"
+
+
 def test_resolve_uses_server_close_not_truncated_ticks(tmp_path):
     """El `history` de ticks viene truncado y su último tick no es el cierre real.
 

@@ -162,11 +162,28 @@ class Store:
         outcome: str,
         exit_price: float | None,
         resolved_at: float | None = None,
+        entry_price: float | None = None,
     ) -> None:
         with self._connect() as conn:
+            if entry_price is None:
+                conn.execute(
+                    "UPDATE signals SET status='resolved', outcome=?, exit_price=?, resolved_at=? WHERE id=?",
+                    (outcome, exit_price, resolved_at or time.time(), signal_id),
+                )
+            else:
+                # El precio de entrada se corrige al del broker para que el
+                # registro no muestre un precio que nunca existió.
+                conn.execute(
+                    "UPDATE signals SET status='resolved', outcome=?, exit_price=?, resolved_at=?, entry_price=? WHERE id=?",
+                    (outcome, exit_price, resolved_at or time.time(), entry_price, signal_id),
+                )
+
+    def mark_unresolved(self, signal_id: int, reason: str, resolved_at: float | None = None) -> None:
+        """Cierra una señal que ya no se puede resolver sin dejarla `pending` para siempre."""
+        with self._connect() as conn:
             conn.execute(
-                "UPDATE signals SET status='resolved', outcome=?, exit_price=?, resolved_at=? WHERE id=?",
-                (outcome, exit_price, resolved_at or time.time(), signal_id),
+                "UPDATE signals SET status='unresolved', outcome='UNKNOWN', resolved_at=?, notes = COALESCE(notes,'') || ? WHERE id=?",
+                (resolved_at or time.time(), f"; no resuelta: {reason}", signal_id),
             )
 
     def last_signal(self) -> dict | None:

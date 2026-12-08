@@ -49,6 +49,13 @@ class ModeBody(BaseModel):
     confirm: str | None = None
 
 
+class OutcomeBody(BaseModel):
+    outcome: str
+    exit_price: float | None = None
+    entry_price: float | None = None
+    reason: str | None = None
+
+
 class SettingsBody(BaseModel):
     engine: dict = Field(default_factory=dict)
     risk: dict = Field(default_factory=dict)
@@ -144,6 +151,35 @@ def create_app(
     @app.get("/api/stats")
     def stats() -> dict:
         return store.stats()
+
+    @app.post("/api/signals/{signal_id}/outcome")
+    def correct_outcome(signal_id: int, body: OutcomeBody) -> dict:
+        """Corrige el resultado de una señal con lo que diga el broker.
+
+        El modo papel estima el resultado con el cierre de la vela, pero el
+        bróker es la fuente de verdad: si una operación se cerró distinto, se
+        corrige aquí para que el historial y las estadísticas no mientan.
+        """
+        row = store.get_signal(signal_id)
+        if row is None:
+            raise HTTPException(status_code=404, detail="señal no encontrada")
+        outcome = (body.outcome or "").strip().upper()
+        if outcome not in {"WIN", "LOSS", "DOJI", "VOID"}:
+            raise HTTPException(status_code=400, detail="outcome debe ser WIN, LOSS, DOJI o VOID")
+        exit_price = body.exit_price if body.exit_price is not None else row.get("exit_price")
+        entry_price = body.entry_price if body.entry_price is not None else row.get("entry_price")
+        store.resolve_signal(signal_id, outcome, exit_price, time.time(), entry_price=entry_price)
+        store.log_event(
+            "outcome_corrected",
+            {
+                "id": signal_id,
+                "from": row.get("outcome"),
+                "to": outcome,
+                "exit": exit_price,
+                "reason": body.reason,
+            },
+        )
+        return {"ok": True, "signal": store.get_signal(signal_id)}
 
     @app.get("/api/events")
     def events(limit: int = Query(50, ge=1, le=500)) -> dict:

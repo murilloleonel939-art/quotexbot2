@@ -257,15 +257,24 @@ class Scanner:
     def resolve_pending(self, now: float | None = None) -> list[dict]:
         now = self.clock() if now is None else now
         period = int(self.cfg.engine.get("timeframe", 60) or 60)
+        # Margen tras el cierre: si se consulta en el instante exacto, el servidor
+        # puede devolver la vela con un cierre todavía parcial. Se espera un poco
+        # para leer el cierre definitivo.
+        grace = float(self.cfg.engine.get("resolve_grace", 6) or 6)
+        # Si en este plazo no se pudo resolver, se marca `unresolved` en vez de
+        # dejarla `pending` eternamente contaminando el historial.
+        give_up = float(self.cfg.engine.get("resolve_give_up", 900) or 900)
         resolved: list[dict] = []
         for signal in self.store.pending_signals():
             entry_ts = signal.get("entry_ts")
-            if not entry_ts or now < float(entry_ts) + period:
+            if not entry_ts or now < float(entry_ts) + period + grace:
                 continue
             try:
                 payload = self.market.chart(signal["asset"], period)
             except Exception as exc:  # noqa: BLE001
                 self.on_event("resolve_error", {"id": signal["id"], "error": str(exc)})
+                if now > float(entry_ts) + give_up:
+                    self.store.mark_unresolved(int(signal["id"]), f"sin datos: {exc}", now)
                 continue
             series = candles_mod.parse_server_candles(payload.get("candles") or [])
             ticks = candles_mod.rebuild_from_ticks(payload.get("history") or [])
@@ -280,9 +289,12 @@ class Scanner:
             by_from.update(server_by_from)
             candle = by_from.get(int(entry_ts))
             if candle is None:
-                if now > float(entry_ts) + period * 10:
+                if now > float(entry_ts) + give_up:
                     self.store.log_event(
                         "resolve_missing", {"id": signal["id"], "entry_ts": int(entry_ts)}
+                    )
+                    self.store.mark_unresolved(
+                        int(signal["id"]), "vela de expiración no disponible", now
                     )
                 continue
             # Precio de entrada de referencia, de la MISMA fuente que el cierre,
@@ -305,7 +317,9 @@ class Scanner:
                     },
                 )
             result = self.outcome(signal["direction"], entry_ref, candle["close"])
-            self.store.resolve_signal(int(signal["id"]), result, candle["close"], now)
+            self.store.resolve_signal(
+                int(signal["id"]), result, candle["close"], now, entry_price=entry_ref
+            )
             updated = dict(signal)
             updated.update(
                 {
@@ -313,6 +327,7 @@ class Scanner:
                     "outcome": result,
                     "exit_price": candle["close"],
                     "entry_ref": entry_ref,
+                    "entry_price": entry_ref,
                 }
             )
             resolved.append(updated)
