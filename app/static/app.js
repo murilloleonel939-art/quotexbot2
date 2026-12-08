@@ -68,7 +68,7 @@
     if (now < end) {
       return "EN JUEGO · cierra " + hhmmssLocal(end) + " · quedan " + Math.round(end - now) + "s";
     }
-    return "cerrada (" + hhmmssLocal(start) + "–" + hhmmssLocal(end) + ")";
+    return "ventana " + hhmmssLocal(start) + "–" + hhmmssLocal(end) + " ya cerró";
   }
 
   function fmt(value, digits) {
@@ -194,8 +194,16 @@
       el.textContent = "—";
       return;
     }
-    const seconds = Math.round(target - Date.now() / 1000);
-    el.textContent = seconds > 0 ? "abre en " + seconds + " s" : "en juego (" + Math.abs(seconds) + " s)";
+    const now = Date.now() / 1000;
+    const start = Number(target);
+    const end = start + 60;
+    if (now < start) {
+      el.textContent = "abre en " + Math.round(start - now) + " s";
+    } else if (now < end) {
+      el.textContent = "quedan " + Math.round(end - now) + " s";
+    } else {
+      el.textContent = "cerrada hace " + Math.round(now - end) + " s";
+    }
     // La línea de la ventana de entrada también envejece: se refresca aquí para
     // que los segundos restantes no se queden congelados.
     if (state.lastSignal) $("m-time").textContent = fmtEntry(state.lastSignal);
