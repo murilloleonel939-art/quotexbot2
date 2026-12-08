@@ -156,6 +156,15 @@ class Store:
             ).fetchall()
         return [dict(r) for r in rows]
 
+    def resolved_signals(self, limit: int = 200) -> list[dict]:
+        limit = max(1, min(int(limit), 1000))
+        with self._connect() as conn:
+            rows = conn.execute(
+                "SELECT * FROM signals WHERE status = 'resolved' ORDER BY entry_ts DESC LIMIT ?",
+                (limit,),
+            ).fetchall()
+        return [dict(r) for r in rows]
+
     def resolve_signal(
         self,
         signal_id: int,

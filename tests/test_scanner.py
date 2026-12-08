@@ -410,3 +410,33 @@ def test_emit_without_renderer_keeps_signal(tmp_path):
     assert result.emitted is True
     assert result.signal["chart_path"] == ""
     assert any(kind == "chart_error" for kind, _ in events)
+
+
+def test_recalc_resolved_fixes_offset_entry(tmp_path):
+    """El historial guardado con el precio desfasado se corrige al real."""
+    candles = pattern(12, 3)  # CALL
+    scanner, store, market, _, now = make_scanner(tmp_path, {"TEST_otc": payload_from(candles)})
+    signal = scanner.cycle().signal
+    entry_ts = int(signal["entry_ts"])
+
+    # Resultado guardado a mano con el precio de dos velas atrás.
+    store.resolve_signal(signal["id"], "LOSS", 100.5, now[0], entry_price=100.0)
+
+    # El servidor dice que la vela previa cerró en 100.8 y la operación cerró en 100.5:
+    # con el precio real (100.8) un CALL pierde; con el viejo (100.0) también, así que
+    # para que el test discrimine hacemos que con el real gane.
+    prev_close = 100.2
+    expiring_close = 100.5
+    prev_candle = make_candle(entry_ts - 60, prev_close, prev_close)
+    expiring = make_candle(entry_ts, prev_close, expiring_close)
+    market.payloads["TEST_otc"] = payload_from(candles + [prev_candle, expiring])
+    now[0] = entry_ts + 120
+
+    changed = scanner.recalc_resolved()
+    assert len(changed) == 1
+    row = store.get_signal(signal["id"])
+    assert row["outcome"] == "WIN"
+    assert row["entry_price"] == pytest.approx(prev_close)
+
+    # Idempotente: una segunda pasada no cambia nada.
+    assert scanner.recalc_resolved() == []

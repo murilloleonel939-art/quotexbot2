@@ -209,6 +209,15 @@ def create_app(
             "server_ts": time.time(),
         }
 
+    @app.post("/api/signals/recalc")
+    def recalc_signals(limit: int = Query(200, ge=1, le=1000)) -> dict:
+        """Recalcula el historial con el precio real de apertura del bróker."""
+        scanner = service.scanner
+        if scanner is None:
+            raise HTTPException(status_code=503, detail="motor no inicializado")
+        changed = scanner.recalc_resolved(limit=limit)
+        return {"ok": True, "changed": len(changed), "signals": changed}
+
     # --- ajustes ----------------------------------------------------------
     @app.get("/api/settings")
     def get_settings() -> dict:

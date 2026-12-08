@@ -343,3 +343,55 @@ class Scanner:
             )
             self.on_event("outcome", updated)
         return resolved
+
+    def recalc_resolved(self, limit: int = 200) -> list[dict]:
+        """Recalcula resultados ya guardados con el precio real de apertura.
+
+        Las señales resueltas antes del arreglo comparaban el cierre contra el
+        precio de dos velas atrás (`last_close`), lo que invertía resultados
+        cuando el movimiento era pequeño. Aquí se rehace la cuenta con el cierre
+        de la vela inmediatamente anterior a la operación, que es el precio al
+        que realmente se abre.
+        """
+        period = int(self.cfg.engine.get("timeframe", 60) or 60)
+        changed: list[dict] = []
+        for signal in self.store.resolved_signals(limit=limit):
+            entry_ts = signal.get("entry_ts")
+            if not entry_ts:
+                continue
+            try:
+                payload = self.market.chart(signal["asset"], period)
+            except Exception:  # noqa: BLE001 - se deja como está si el bróker no responde
+                continue
+            series = candles_mod.parse_server_candles(payload.get("candles") or [])
+            rows = {c["from"]: c for c in series}
+            candle = rows.get(int(entry_ts))
+            prev = rows.get(int(entry_ts) - period)
+            if candle is None or prev is None:
+                continue
+            entry_ref = prev["close"]
+            result = self.outcome(signal["direction"], entry_ref, candle["close"])
+            if (
+                result == signal.get("outcome")
+                and abs(float(signal.get("entry_price") or 0) - float(entry_ref)) < 1e-12
+            ):
+                continue
+            before = signal.get("outcome")
+            self.store.resolve_signal(
+                int(signal["id"]), result, candle["close"], entry_price=entry_ref
+            )
+            self.store.log_event(
+                "outcome_recalculated",
+                {
+                    "id": signal["id"],
+                    "from": before,
+                    "to": result,
+                    "entry_before": signal.get("entry_price"),
+                    "entry_now": entry_ref,
+                    "exit": candle["close"],
+                },
+            )
+            updated = dict(signal)
+            updated.update({"outcome": result, "entry_price": entry_ref, "exit_price": candle["close"]})
+            changed.append(updated)
+        return changed
