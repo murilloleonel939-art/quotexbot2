@@ -20,11 +20,23 @@ if [[ ! -f config.yaml ]]; then
 fi
 
 # Chromium headful necesita un display X (Cloudflare rechaza headless).
-if ! pgrep -f "Xvfb ${DISPLAY_NUM}" >/dev/null 2>&1; then
+# La detección va por el socket del display (igual que engine/supervisor.py) y
+# no por `pgrep`: así no depende de procps y no intenta levantar un Xvfb
+# duplicado cuando ya hay uno escuchando en ese display.
+X_SOCKET="/tmp/.X11-unix/X${DISPLAY_NUM#:}"
+if [[ -S "${X_SOCKET}" ]]; then
+  echo "Xvfb ya presente en ${DISPLAY_NUM} (${X_SOCKET})"
+else
   if command -v Xvfb >/dev/null 2>&1; then
     echo "levantando Xvfb ${DISPLAY_NUM}"
     Xvfb "${DISPLAY_NUM}" -screen 0 1366x900x24 >/dev/null 2>&1 &
-    sleep 1
+    for _ in $(seq 1 40); do
+      [[ -S "${X_SOCKET}" ]] && break
+      sleep 0.25
+    done
+    if [[ ! -S "${X_SOCKET}" ]]; then
+      echo "AVISO: Xvfb no levantó en ${DISPLAY_NUM}." >&2
+    fi
   else
     echo "AVISO: Xvfb no está instalado; el bridge no podrá abrir Chromium headful." >&2
   fi

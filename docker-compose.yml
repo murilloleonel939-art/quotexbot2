@@ -17,8 +17,11 @@ services:
       dockerfile: Dockerfile
     image: quotexbot:latest
     restart: unless-stopped
-    ports:
-      - "8000:8000"
+    # Sin `ports`: publicar al host choca con el puerto 8000 del panel de
+    # Coolify (fallo de networking del daemon). Coolify enruta el dominio con
+    # Traefik por la red interna de Docker; basta con exponer el puerto.
+    expose:
+      - "8000"
     # Chromium necesita memoria compartida generosa.
     shm_size: "1gb"
     environment:
