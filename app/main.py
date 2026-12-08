@@ -209,11 +209,22 @@ def create_app(
         except Exception as exc:  # noqa: BLE001
             raise HTTPException(status_code=502, detail=f"bróker: {exc}") from exc
         candles = candles_mod.parse_server_candles(payload.get("candles") or [])
+        history = payload.get("history") or []
+        ticks = candles_mod.rebuild_from_ticks(history)
         return {
             "asset": asset,
             "period": period,
             "count": len(candles),
             "candles": candles,
+            # Velas reconstruidas desde los ticks de la misma respuesta: son las
+            # únicas que reflejan el último minuto (las `candles` del servidor
+            # llegan con minutos de retraso).
+            "tick_candles": [ticks[k] for k in sorted(ticks)],
+            "tick_count": len(history),
+            "last_tick_ts": max(
+                (float(t[0]) for t in history if isinstance(t, (list, tuple)) and t),
+                default=None,
+            ),
             "server_ts": time.time(),
         }
 

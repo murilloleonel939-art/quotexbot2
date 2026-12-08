@@ -284,7 +284,25 @@ class Scanner:
                     self.store.mark_unresolved(int(signal["id"]), f"sin datos: {exc}", now)
                 continue
             series = candles_mod.parse_server_candles(payload.get("candles") or [])
-            ticks = candles_mod.rebuild_from_ticks(payload.get("history") or [])
+            history = payload.get("history") or []
+            ticks = candles_mod.rebuild_from_ticks(history)
+            last_tick_ts = max(
+                (float(t[0]) for t in history if isinstance(t, (list, tuple)) and t),
+                default=0.0,
+            )
+            # Último tick DENTRO de la vela de la operación. Que existan ticks
+            # posteriores no basta: pueden pertenecer ya al minuto siguiente y
+            # la vela quedaría a medias (su "cierre" sería un tick intermedio).
+            last_in_candle = max(
+                (
+                    float(t[0])
+                    for t in history
+                    if isinstance(t, (list, tuple))
+                    and t
+                    and int(float(t[0]) // period * period) == int(entry_ts)
+                ),
+                default=0.0,
+            )
             # Para resolver, la vela ya está CERRADA y el cierre autoritativo es el
             # del servidor. El `history` de ticks puede venir truncado y su último
             # tick no coincide con el cierre real: si se le deja pisar al servidor
@@ -292,12 +310,21 @@ class Scanner:
             # diferían). Por eso aquí el servidor tiene prioridad y los ticks sólo
             # sirven de respaldo cuando el servidor no tiene esa vela.
             server_by_from: dict[int, dict] = {c["from"]: c for c in series}
-            # El resultado se lee SOLO de la vela consolidada del servidor. Los
-            # ticks no sirven aquí: en el minuto siguiente al cierre el servidor
-            # todavía no ha consolidado la vela y una reconstrucción por ticks da
-            # un cierre que luego cambia (medido: la vela previa pasó de 0.83093
-            # a 0.83122 un minuto después, invirtiendo el resultado).
+            # Quotex publica las velas cerradas con varios minutos de retraso
+            # (medido: hasta 4 velas por detrás del presente). Si se espera a
+            # `candles`, la señal queda "pendiente" 4-5 minutos.
+            #
+            # Los ticks de la misma respuesta sí son actuales, pero sólo son
+            # fiables si YA cubren el minuto completo: dentro del minuto su
+            # último tick no es el cierre y luego el resultado cambia. Por eso se
+            # usan únicamente cuando hay ticks posteriores al cierre de la vela.
             candle = server_by_from.get(int(entry_ts))
+            ticks_cover = (
+                last_tick_ts > float(entry_ts) + period
+                and last_in_candle >= float(entry_ts) + period - 6
+            )
+            if candle is None and ticks_cover:
+                candle = ticks.get(int(entry_ts))
             if candle is None:
                 if now > float(entry_ts) + give_up:
                     self.store.log_event(
@@ -311,6 +338,8 @@ class Scanner:
             # para que la comparación no mezcle un close de ticks con uno de servidor.
             entry_ref = signal.get("entry_price")
             prev = server_by_from.get(int(entry_ts) - period)
+            if prev is None and ticks_cover:
+                prev = ticks.get(int(entry_ts) - period)
             if prev is not None and prev.get("close") is not None:
                 entry_ref = prev["close"]
             if (

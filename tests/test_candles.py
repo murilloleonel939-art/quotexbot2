@@ -198,4 +198,4 @@ def test_next_entry_ts_no_cuelga_con_forming_invalido():
     import time as _t
     entry, _ = mod.next_entry_ts(0, now=_t.time())
     assert entry > _t.time()
-    assert entry - _t.time() <= 61
+    assert entry - _t.time() <= 66

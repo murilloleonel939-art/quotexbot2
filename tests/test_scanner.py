@@ -498,3 +498,42 @@ def test_reconcile_recent_corrects_late_consolidation(tmp_path):
     assert row["outcome"] == "LOSS"
     assert row["entry_price"] == pytest.approx(entry_b)
     assert row["exit_price"] == pytest.approx(exit_b)
+
+
+def test_resolve_falls_back_to_ticks_only_when_minute_complete(tmp_path):
+    """Si el servidor aún no publicó la vela pero los ticks ya cubren el minuto,
+    se resuelve con los ticks en vez de dejar la señal 'pendiente' 4 minutos."""
+    candles = pattern(12, 3)  # CALL
+    scanner, store, market, _, now = make_scanner(tmp_path, {"TEST_otc": payload_from(candles)})
+    signal = scanner.cycle().signal
+    entry_ts = int(signal["entry_ts"])
+
+    # El servidor no tiene la vela de la operación (llega con retraso), pero los
+    # ticks ya pasan del cierre: open 100, close 100.4 -> CALL gana.
+    payload = payload_from(candles[:-1])
+    payload["history"] = [
+        [entry_ts + 1, 100.0, 0],
+        [entry_ts + 40, 100.2, 0],
+        [entry_ts + 58, 100.4, 0],   # último tick del minuto (casi al cierre)
+        [entry_ts + 61, 100.4, 0],   # y ya del minuto siguiente
+    ]
+    market.payloads["TEST_otc"] = payload
+    now[0] = entry_ts + 90
+
+    resolved = scanner.resolve_pending()
+    assert len(resolved) == 1
+    assert resolved[0]["exit_price"] == pytest.approx(100.4)
+
+
+def test_resolve_waits_when_ticks_do_not_cover_the_minute(tmp_path):
+    """Con ticks incompletos no se resuelve: el último tick no es el cierre."""
+    candles = pattern(12, 3)
+    scanner, store, market, _, now = make_scanner(tmp_path, {"TEST_otc": payload_from(candles)})
+    signal = scanner.cycle().signal
+    entry_ts = int(signal["entry_ts"])
+
+    payload = payload_from(candles[:-1])
+    payload["history"] = [[entry_ts + 1, 100.0, 0], [entry_ts + 30, 100.2, 0]]
+    market.payloads["TEST_otc"] = payload
+    now[0] = entry_ts + 90
+    assert scanner.resolve_pending() == []
