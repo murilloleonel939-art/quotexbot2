@@ -1,0 +1,20 @@
+# Contexto de build: sólo lo que necesita la imagen.
+# `config.yaml` y `.env` NUNCA deben entrar en la imagen (quedarían en una capa).
+config.yaml
+.env
+.git
+.gitignore
+recon/
+qx/
+data/
+charts/
+tests/
+*.db
+*.png
+fit*.py
+__pycache__/
+*.pyc
+.pytest_cache/
+.venv/
+node_modules/
+bridge/profiles/

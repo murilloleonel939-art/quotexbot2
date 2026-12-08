@@ -1,0 +1,218 @@
+{
+ "ativo": "GBPNZD_otc",
+ "ativo_normalizado": "GBPNZD_otc",
+ "direcao": "CALL",
+ "confirmacao": 78.33,
+ "confirmacao_base": 73.33,
+ "velas": [
+  {
+   "from": 1796751660,
+   "open": 1.84952,
+   "close": 1.85114,
+   "high": 1.8513,
+   "low": 1.84898,
+   "abertura": 1.84952,
+   "fechamento": 1.85114,
+   "alta": 1.8513,
+   "baixa": 1.84898
+  },
+  {
+   "from": 1796751720,
+   "open": 1.85114,
+   "close": 1.853,
+   "high": 1.853,
+   "low": 1.85104,
+   "abertura": 1.85114,
+   "fechamento": 1.853,
+   "alta": 1.853,
+   "baixa": 1.85104
+  },
+  {
+   "from": 1796751780,
+   "open": 1.85321,
+   "close": 1.85393,
+   "high": 1.85393,
+   "low": 1.85247,
+   "abertura": 1.85321,
+   "fechamento": 1.85393,
+   "alta": 1.85393,
+   "baixa": 1.85247
+  },
+  {
+   "from": 1796751840,
+   "open": 1.85393,
+   "close": 1.85386,
+   "high": 1.85483,
+   "low": 1.8537,
+   "abertura": 1.85393,
+   "fechamento": 1.85386,
+   "alta": 1.85483,
+   "baixa": 1.8537
+  },
+  {
+   "from": 1796751900,
+   "open": 1.85386,
+   "close": 1.8543,
+   "high": 1.8543,
+   "low": 1.853,
+   "abertura": 1.85386,
+   "fechamento": 1.8543,
+   "alta": 1.8543,
+   "baixa": 1.853
+  },
+  {
+   "from": 1796751960,
+   "open": 1.8543,
+   "close": 1.85726,
+   "high": 1.85777,
+   "low": 1.85421,
+   "abertura": 1.8543,
+   "fechamento": 1.85726,
+   "alta": 1.85777,
+   "baixa": 1.85421
+  },
+  {
+   "from": 1796752020,
+   "open": 1.85726,
+   "close": 1.8579,
+   "high": 1.85827,
+   "low": 1.85696,
+   "abertura": 1.85726,
+   "fechamento": 1.8579,
+   "alta": 1.85827,
+   "baixa": 1.85696
+  },
+  {
+   "from": 1796752080,
+   "open": 1.85803,
+   "close": 1.85783,
+   "high": 1.85816,
+   "low": 1.85783,
+   "abertura": 1.85803,
+   "fechamento": 1.85783,
+   "alta": 1.85816,
+   "baixa": 1.85783
+  },
+  {
+   "from": 1796752140,
+   "open": 1.85723,
+   "close": 1.85882,
+   "high": 1.85937,
+   "low": 1.85723,
+   "abertura": 1.85723,
+   "fechamento": 1.85882,
+   "alta": 1.85937,
+   "baixa": 1.85723
+  },
+  {
+   "from": 1796752200,
+   "open": 1.85882,
+   "close": 1.86051,
+   "high": 1.86051,
+   "low": 1.85842,
+   "abertura": 1.85882,
+   "fechamento": 1.86051,
+   "alta": 1.86051,
+   "baixa": 1.85842
+  },
+  {
+   "from": 1796752260,
+   "open": 1.86035,
+   "close": 1.86167,
+   "high": 1.8622,
+   "low": 1.86011,
+   "abertura": 1.86035,
+   "fechamento": 1.86167,
+   "alta": 1.8622,
+   "baixa": 1.86011
+  },
+  {
+   "from": 1796752320,
+   "open": 1.86167,
+   "close": 1.86378,
+   "high": 1.86387,
+   "low": 1.86167,
+   "abertura": 1.86167,
+   "fechamento": 1.86378,
+   "alta": 1.86387,
+   "baixa": 1.86167
+  },
+  {
+   "from": 1796752380,
+   "open": 1.86372,
+   "close": 1.86307,
+   "high": 1.86406,
+   "low": 1.86222,
+   "abertura": 1.86372,
+   "fechamento": 1.86307,
+   "alta": 1.86406,
+   "baixa": 1.86222
+  },
+  {
+   "from": 1796752440,
+   "open": 1.86312,
+   "close": 1.86413,
+   "high": 1.8643,
+   "low": 1.8628,
+   "abertura": 1.86312,
+   "fechamento": 1.86413,
+   "alta": 1.8643,
+   "baixa": 1.8628
+  },
+  {
+   "from": 1796752500,
+   "open": 1.86413,
+   "close": 1.86247,
+   "high": 1.86463,
+   "low": 1.86239,
+   "abertura": 1.86413,
+   "fechamento": 1.86247,
+   "alta": 1.86463,
+   "baixa": 1.86239
+  },
+  {
+   "from": 1796752560,
+   "open": 1.86254,
+   "close": 1.86276,
+   "high": 1.86276,
+   "low": 1.86254,
+   "abertura": 1.86254,
+   "fechamento": 1.86276,
+   "alta": 1.86276,
+   "baixa": 1.86254
+  }
+ ],
+ "percentuais": {
+  "verdes": 11,
+  "vermelhas": 4,
+  "cinzas": 0,
+  "percentual_verdes": 73.33333333333333,
+  "percentual_vermelhas": 26.666666666666668,
+  "percentual_cinzas": 0.0,
+  "total_velas": 15
+ },
+ "indicadores": {
+  "rsi": 84.65,
+  "adx": 87.87,
+  "plus_di": 54.23,
+  "minus_di": 4.41,
+  "adx_trend_strength": "forte",
+  "adx_direction": "alta",
+  "confirmacao_rsi": false,
+  "confirmacao_adx": true
+ },
+ "timeframe": "M1",
+ "broker": "quotex",
+ "chart_path": "chart_GBPNZD_otc_1796752583.png",
+ "signal_id": 35263,
+ "preco_entrada": 1.86247,
+ "horario_entrada": "14:57",
+ "proxima_vela": {
+  "horario": "14:57",
+  "timestamp": 1796752620.0,
+  "segundos_restantes": 36,
+  "data_formatada": "08/12/2026 14:57"
+ },
+ "broker_url": "https://broker-qx.pro/?lid=2102767",
+ "ativo_display": "GBP/NZD (OTC)"
+}

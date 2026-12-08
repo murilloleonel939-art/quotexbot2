@@ -1,0 +1,218 @@
+{
+ "ativo": "DOTUSD_otc",
+ "ativo_normalizado": "DOTUSD_otc",
+ "direcao": "PUT",
+ "confirmacao": 78.33,
+ "confirmacao_base": 73.33,
+ "velas": [
+  {
+   "from": 1796752740,
+   "open": 0.6299,
+   "close": 0.6251,
+   "high": 0.6303,
+   "low": 0.6251,
+   "abertura": 0.6299,
+   "fechamento": 0.6251,
+   "alta": 0.6303,
+   "baixa": 0.6251
+  },
+  {
+   "from": 1796752800,
+   "open": 0.6251,
+   "close": 0.6228,
+   "high": 0.6251,
+   "low": 0.6216,
+   "abertura": 0.6251,
+   "fechamento": 0.6228,
+   "alta": 0.6251,
+   "baixa": 0.6216
+  },
+  {
+   "from": 1796752860,
+   "open": 0.6228,
+   "close": 0.623,
+   "high": 0.6261,
+   "low": 0.6212,
+   "abertura": 0.6228,
+   "fechamento": 0.623,
+   "alta": 0.6261,
+   "baixa": 0.6212
+  },
+  {
+   "from": 1796752920,
+   "open": 0.623,
+   "close": 0.6221,
+   "high": 0.6245,
+   "low": 0.6219,
+   "abertura": 0.623,
+   "fechamento": 0.6221,
+   "alta": 0.6245,
+   "baixa": 0.6219
+  },
+  {
+   "from": 1796752980,
+   "open": 0.6221,
+   "close": 0.6253,
+   "high": 0.6263,
+   "low": 0.6219,
+   "abertura": 0.6221,
+   "fechamento": 0.6253,
+   "alta": 0.6263,
+   "baixa": 0.6219
+  },
+  {
+   "from": 1796753040,
+   "open": 0.6263,
+   "close": 0.6247,
+   "high": 0.6263,
+   "low": 0.624,
+   "abertura": 0.6263,
+   "fechamento": 0.6247,
+   "alta": 0.6263,
+   "baixa": 0.624
+  },
+  {
+   "from": 1796753100,
+   "open": 0.6246,
+   "close": 0.6225,
+   "high": 0.6253,
+   "low": 0.6222,
+   "abertura": 0.6246,
+   "fechamento": 0.6225,
+   "alta": 0.6253,
+   "baixa": 0.6222
+  },
+  {
+   "from": 1796753160,
+   "open": 0.6223,
+   "close": 0.624,
+   "high": 0.624,
+   "low": 0.6213,
+   "abertura": 0.6223,
+   "fechamento": 0.624,
+   "alta": 0.624,
+   "baixa": 0.6213
+  },
+  {
+   "from": 1796753220,
+   "open": 0.6239,
+   "close": 0.6238,
+   "high": 0.6256,
+   "low": 0.6235,
+   "abertura": 0.6239,
+   "fechamento": 0.6238,
+   "alta": 0.6256,
+   "baixa": 0.6235
+  },
+  {
+   "from": 1796753280,
+   "open": 0.6241,
+   "close": 0.6206,
+   "high": 0.6241,
+   "low": 0.6192,
+   "abertura": 0.6241,
+   "fechamento": 0.6206,
+   "alta": 0.6241,
+   "baixa": 0.6192
+  },
+  {
+   "from": 1796753340,
+   "open": 0.6206,
+   "close": 0.6218,
+   "high": 0.622,
+   "low": 0.6191,
+   "abertura": 0.6206,
+   "fechamento": 0.6218,
+   "alta": 0.622,
+   "baixa": 0.6191
+  },
+  {
+   "from": 1796753400,
+   "open": 0.6218,
+   "close": 0.6211,
+   "high": 0.6237,
+   "low": 0.6211,
+   "abertura": 0.6218,
+   "fechamento": 0.6211,
+   "alta": 0.6237,
+   "baixa": 0.6211
+  },
+  {
+   "from": 1796753460,
+   "open": 0.6211,
+   "close": 0.6194,
+   "high": 0.6223,
+   "low": 0.6189,
+   "abertura": 0.6211,
+   "fechamento": 0.6194,
+   "alta": 0.6223,
+   "baixa": 0.6189
+  },
+  {
+   "from": 1796753520,
+   "open": 0.619,
+   "close": 0.6177,
+   "high": 0.6192,
+   "low": 0.6162,
+   "abertura": 0.619,
+   "fechamento": 0.6177,
+   "alta": 0.6192,
+   "baixa": 0.6162
+  },
+  {
+   "from": 1796753580,
+   "open": 0.6177,
+   "close": 0.615,
+   "high": 0.6177,
+   "low": 0.615,
+   "abertura": 0.6177,
+   "fechamento": 0.615,
+   "alta": 0.6177,
+   "baixa": 0.615
+  },
+  {
+   "from": 1796753640,
+   "open": 0.6153,
+   "close": 0.6161,
+   "high": 0.6161,
+   "low": 0.6153,
+   "abertura": 0.6153,
+   "fechamento": 0.6161,
+   "alta": 0.6161,
+   "baixa": 0.6153
+  }
+ ],
+ "percentuais": {
+  "verdes": 4,
+  "vermelhas": 11,
+  "cinzas": 0,
+  "percentual_verdes": 26.666666666666668,
+  "percentual_vermelhas": 73.33333333333333,
+  "percentual_cinzas": 0.0,
+  "total_velas": 15
+ },
+ "indicadores": {
+  "rsi": 27.35,
+  "adx": 39.55,
+  "plus_di": 13.47,
+  "minus_di": 36.87,
+  "adx_trend_strength": "forte",
+  "adx_direction": "baixa",
+  "confirmacao_rsi": false,
+  "confirmacao_adx": true
+ },
+ "timeframe": "M1",
+ "broker": "quotex",
+ "chart_path": "chart_DOTUSD_otc_1796753660.png",
+ "signal_id": 35285,
+ "preco_entrada": 0.615,
+ "horario_entrada": "15:15",
+ "proxima_vela": {
+  "horario": "15:15",
+  "timestamp": 1796753700.0,
+  "segundos_restantes": 39,
+  "data_formatada": "08/12/2026 15:15"
+ },
+ "broker_url": "https://broker-qx.pro/?lid=2102767",
+ "ativo_display": "Polkadot (OTC)"
+}

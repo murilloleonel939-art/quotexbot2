@@ -1,0 +1,218 @@
+{
+ "ativo": "USDBDT_otc",
+ "ativo_normalizado": "USDBDT_otc",
+ "direcao": "PUT",
+ "confirmacao": 98.33,
+ "confirmacao_base": 93.33,
+ "velas": [
+  {
+   "from": 1796750820,
+   "open": 127.699,
+   "close": 127.653,
+   "high": 127.71,
+   "low": 127.648,
+   "abertura": 127.699,
+   "fechamento": 127.653,
+   "alta": 127.71,
+   "baixa": 127.648
+  },
+  {
+   "from": 1796750880,
+   "open": 127.654,
+   "close": 127.615,
+   "high": 127.657,
+   "low": 127.613,
+   "abertura": 127.654,
+   "fechamento": 127.615,
+   "alta": 127.657,
+   "baixa": 127.613
+  },
+  {
+   "from": 1796750940,
+   "open": 127.615,
+   "close": 127.596,
+   "high": 127.631,
+   "low": 127.594,
+   "abertura": 127.615,
+   "fechamento": 127.596,
+   "alta": 127.631,
+   "baixa": 127.594
+  },
+  {
+   "from": 1796751000,
+   "open": 127.614,
+   "close": 127.587,
+   "high": 127.627,
+   "low": 127.582,
+   "abertura": 127.614,
+   "fechamento": 127.587,
+   "alta": 127.627,
+   "baixa": 127.582
+  },
+  {
+   "from": 1796751060,
+   "open": 127.587,
+   "close": 127.558,
+   "high": 127.588,
+   "low": 127.534,
+   "abertura": 127.587,
+   "fechamento": 127.558,
+   "alta": 127.588,
+   "baixa": 127.534
+  },
+  {
+   "from": 1796751120,
+   "open": 127.558,
+   "close": 127.538,
+   "high": 127.567,
+   "low": 127.536,
+   "abertura": 127.558,
+   "fechamento": 127.538,
+   "alta": 127.567,
+   "baixa": 127.536
+  },
+  {
+   "from": 1796751180,
+   "open": 127.538,
+   "close": 127.515,
+   "high": 127.555,
+   "low": 127.513,
+   "abertura": 127.538,
+   "fechamento": 127.515,
+   "alta": 127.555,
+   "baixa": 127.513
+  },
+  {
+   "from": 1796751240,
+   "open": 127.513,
+   "close": 127.507,
+   "high": 127.519,
+   "low": 127.49,
+   "abertura": 127.513,
+   "fechamento": 127.507,
+   "alta": 127.519,
+   "baixa": 127.49
+  },
+  {
+   "from": 1796751300,
+   "open": 127.511,
+   "close": 127.478,
+   "high": 127.511,
+   "low": 127.473,
+   "abertura": 127.511,
+   "fechamento": 127.478,
+   "alta": 127.511,
+   "baixa": 127.473
+  },
+  {
+   "from": 1796751360,
+   "open": 127.47,
+   "close": 127.446,
+   "high": 127.475,
+   "low": 127.435,
+   "abertura": 127.47,
+   "fechamento": 127.446,
+   "alta": 127.475,
+   "baixa": 127.435
+  },
+  {
+   "from": 1796751420,
+   "open": 127.446,
+   "close": 127.422,
+   "high": 127.452,
+   "low": 127.409,
+   "abertura": 127.446,
+   "fechamento": 127.422,
+   "alta": 127.452,
+   "baixa": 127.409
+  },
+  {
+   "from": 1796751480,
+   "open": 127.42,
+   "close": 127.412,
+   "high": 127.43,
+   "low": 127.397,
+   "abertura": 127.42,
+   "fechamento": 127.412,
+   "alta": 127.43,
+   "baixa": 127.397
+  },
+  {
+   "from": 1796751540,
+   "open": 127.414,
+   "close": 127.394,
+   "high": 127.424,
+   "low": 127.391,
+   "abertura": 127.414,
+   "fechamento": 127.394,
+   "alta": 127.424,
+   "baixa": 127.391
+  },
+  {
+   "from": 1796751600,
+   "open": 127.394,
+   "close": 127.397,
+   "high": 127.413,
+   "low": 127.373,
+   "abertura": 127.394,
+   "fechamento": 127.397,
+   "alta": 127.413,
+   "baixa": 127.373
+  },
+  {
+   "from": 1796751660,
+   "open": 127.397,
+   "close": 127.335,
+   "high": 127.398,
+   "low": 127.335,
+   "abertura": 127.397,
+   "fechamento": 127.335,
+   "alta": 127.398,
+   "baixa": 127.335
+  },
+  {
+   "from": 1796751720,
+   "open": 127.335,
+   "close": 127.334,
+   "high": 127.335,
+   "low": 127.327,
+   "abertura": 127.335,
+   "fechamento": 127.334,
+   "alta": 127.335,
+   "baixa": 127.327
+  }
+ ],
+ "percentuais": {
+  "verdes": 1,
+  "vermelhas": 14,
+  "cinzas": 0,
+  "percentual_verdes": 6.666666666666667,
+  "percentual_vermelhas": 93.33333333333333,
+  "percentual_cinzas": 0.0,
+  "total_velas": 15
+ },
+ "indicadores": {
+  "rsi": 0.93,
+  "adx": 100.0,
+  "plus_di": 0.0,
+  "minus_di": 54.78,
+  "adx_trend_strength": "forte",
+  "adx_direction": "baixa",
+  "confirmacao_rsi": false,
+  "confirmacao_adx": true
+ },
+ "timeframe": "M1",
+ "broker": "quotex",
+ "chart_path": "chart_USDBDT_otc_1796751742.png",
+ "signal_id": 35251,
+ "preco_entrada": 127.335,
+ "horario_entrada": "14:43",
+ "proxima_vela": {
+  "horario": "14:43",
+  "timestamp": 1796751780.0,
+  "segundos_restantes": 37,
+  "data_formatada": "08/12/2026 14:43"
+ },
+ "broker_url": "https://broker-qx.pro/?lid=2102767",
+ "ativo_display": "USD/BDT (OTC)"
+}

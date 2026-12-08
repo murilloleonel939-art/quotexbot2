@@ -1,0 +1,290 @@
+"""Barrido de activos y emisión de señales (`SPEC_CONSTRUCCION.md` §4.4).
+
+Un ciclo:
+
+1. Pedir `instruments/list` al bridge y filtrar el universo OTC configurable.
+2. Por cada activo, **una** petición de chart y cálculo sobre las 15 velas
+   cerradas (RSI Cutler, DI por sumas, ADX aproximado, base por color).
+3. Quedarse con el de **mayor base** que cumpla `base >= min_base` y pase la
+   guarda de sanidad; empate → mayor confirmación.
+4. Emitir la señal: fila en SQLite + PNG, precio de entrada = cierre de la
+   última vela cerrada, entrada en la vela siguiente.
+5. Resolver el resultado comparando el cierre de la vela de entrada.
+
+En modo papel no se envía **ninguna** orden al broker (el adaptador de
+ejecución real no está implementado: ver `engine/risk.can_trade_real`).
+"""
+
+from __future__ import annotations
+
+import time
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any, Callable, Sequence
+
+from engine import candles as candles_mod
+from engine import chart as chart_mod
+from engine import indicators as ind
+from engine import risk as risk_mod
+from engine import scorer
+from engine.market import Instrument, parse_instruments, select_assets
+
+Event = Callable[[str, dict], None]
+
+
+def _noop(kind: str, data: dict) -> None:  # pragma: no cover - por defecto
+    return None
+
+
+@dataclass
+class Candidate:
+    instrument: Instrument
+    score: scorer.Score
+    window: candles_mod.Window
+
+    def summary(self) -> dict:
+        return {
+            "asset": self.instrument.symbol,
+            "display": self.instrument.display,
+            "payout": self.instrument.payout,
+            **self.score.as_dict(),
+        }
+
+
+@dataclass
+class CycleResult:
+    emitted: bool
+    scanned: int
+    candidates: list[dict] = field(default_factory=list)
+    signal: dict | None = None
+    reason: str = "ok"
+
+
+class Scanner:
+    def __init__(
+        self,
+        cfg,
+        store,
+        market,
+        on_event: Event | None = None,
+        *,
+        clock: Callable[[], float] = time.time,
+        renderer: Callable[..., str] = chart_mod.render_signal_chart,
+    ):
+        self.cfg = cfg
+        self.store = store
+        self.market = market
+        self.on_event = on_event or _noop
+        self.clock = clock
+        self.renderer = renderer
+
+    # --- universo ---------------------------------------------------------
+    def assets(self) -> list[Instrument]:
+        engine_cfg = self.cfg.engine
+        rows = self.market.instruments()
+        instruments = parse_instruments(rows)
+        return select_assets(
+            instruments,
+            min_payout=float(engine_cfg.get("min_payout", 0) or 0),
+            max_assets=int(engine_cfg.get("max_assets", 20) or 0),
+            excluded=engine_cfg.get("excluded_assets") or [],
+            classes=engine_cfg.get("asset_classes") or [],
+        )
+
+    # --- evaluación -------------------------------------------------------
+    def evaluate(self, instrument: Instrument) -> Candidate | None:
+        period = int(self.cfg.engine.get("timeframe", 60) or 60)
+        window = int(self.cfg.engine.get("window", 15) or 15)
+        payload = self.market.chart(instrument.symbol, period)
+        win = candles_mod.window_from_payload(payload, window=window)
+        if not win.closed:
+            return None
+        series = candles_mod.history_series(
+            win, candles_mod.parse_server_candles(payload.get("candles") or [])
+        )
+        adx = ind.adx_wilder(
+            [c["high"] for c in series],
+            [c["low"] for c in series],
+            [c["close"] for c in series],
+        )
+        score = scorer.score_window(
+            win.closed,
+            adx,
+            window=window,
+            min_base=float(self.cfg.engine.get("min_base", scorer.MIN_BASE) or scorer.MIN_BASE),
+        )
+        return Candidate(instrument=instrument, score=score, window=win)
+
+    def best_candidate(self, instruments: Sequence[Instrument]) -> tuple[Candidate | None, list[dict], int]:
+        best: Candidate | None = None
+        summaries: list[dict] = []
+        scanned = 0
+        total = len(instruments)
+        for index, instrument in enumerate(instruments, start=1):
+            self.on_event(
+                "progress",
+                {"current": index, "total": total, "asset": instrument.symbol},
+            )
+            try:
+                candidate = self.evaluate(instrument)
+            except Exception as exc:  # noqa: BLE001 - un activo roto no aborta el barrido
+                self.on_event("asset_error", {"asset": instrument.symbol, "error": str(exc)})
+                continue
+            if candidate is None:
+                continue
+            scanned += 1
+            summaries.append(candidate.summary())
+            if candidate.score.emit:
+                if best is None or (candidate.score.base, candidate.score.confirmacion) > (
+                    best.score.base,
+                    best.score.confirmacion,
+                ):
+                    best = candidate
+        summaries.sort(key=lambda s: (-s["base"], -s["confirmacion"], s["asset"]))
+        return best, summaries, scanned
+
+    # --- ciclo ------------------------------------------------------------
+    def cycle(self) -> CycleResult:
+        self.on_event("phase", {"phase": "searching"})
+        instruments = self.assets()
+        if not instruments:
+            return CycleResult(emitted=False, scanned=0, reason="sin_activos")
+
+        today = self.store.day_signals(risk_mod.day_start(self.clock()))
+        decision = risk_mod.evaluate(self.cfg, today)
+        if not decision.allowed:
+            self.on_event("phase", {"phase": "idle", "reason": decision.reason})
+            return CycleResult(emitted=False, scanned=0, reason=decision.reason)
+
+        self.on_event("phase", {"phase": "analyzing", "total": len(instruments)})
+        best, summaries, scanned = self.best_candidate(instruments)
+        if best is None:
+            self.on_event("phase", {"phase": "idle", "reason": "sin_candidato"})
+            return CycleResult(
+                emitted=False, scanned=scanned, candidates=summaries, reason="sin_candidato"
+            )
+
+        self.on_event("phase", {"phase": "confirming", "asset": best.instrument.symbol})
+        signal = self.emit(best, decision)
+        return CycleResult(
+            emitted=True,
+            scanned=scanned,
+            candidates=summaries,
+            signal=signal,
+            reason="emitida",
+        )
+
+    def emit(self, candidate: Candidate, decision: risk_mod.RiskDecision) -> dict:
+        asset = candidate.instrument
+        score = candidate.score
+        now = self.clock()
+        entry_price = candidate.window.last_close
+        entry_ts, entry_time = candles_mod.next_entry_ts(
+            candidate.window.forming["from"] if candidate.window.forming else None,
+            now,
+        )
+        chart_series = list(candidate.window.closed)
+        if candidate.window.forming:
+            chart_series.append(candidate.window.forming)
+        filename = chart_mod.chart_filename(asset.symbol, now)
+        chart_path = Path(self.cfg.charts_dir) / filename
+        try:
+            self.renderer(
+                chart_series,
+                asset=asset.symbol,
+                display=asset.display,
+                direction=score.direction,
+                confirmacion=score.confirmacion,
+                entry_price=entry_price or 0.0,
+                out_path=str(chart_path),
+                timeframe=f"M{int(self.cfg.engine.get('timeframe', 60) or 60) // 60 or 1}",
+                adx_note="ADX aprox." if score.adx_approx else None,
+                title_suffix=f"payout {asset.payout:g}%",
+            )
+            chart_name = chart_path.name
+        except Exception as exc:  # noqa: BLE001 - sin PNG la señal sigue siendo válida
+            self.on_event("chart_error", {"asset": asset.symbol, "error": str(exc)})
+            chart_name = ""
+
+        record = {
+            "created_at": now,
+            "asset": asset.symbol,
+            "display": asset.display,
+            "direction": score.direction,
+            "base": round(score.base, 2),
+            "confirmacion": round(score.confirmacion, 2),
+            "rsi": None if score.rsi is None else round(score.rsi, 2),
+            "adx": None if score.adx is None else round(score.adx, 2),
+            "adx_approx": 1 if score.adx_approx else 0,
+            "plus_di": None if score.plus_di is None else round(score.plus_di, 2),
+            "minus_di": None if score.minus_di is None else round(score.minus_di, 2),
+            "adx_ok": 1 if score.adx_ok else 0,
+            "rsi_ok": 1 if score.rsi_ok else 0,
+            "entry_price": entry_price,
+            "entry_ts": entry_ts,
+            "entry_time": entry_time,
+            "chart_path": chart_name,
+            "level": decision.level,
+            "amount": decision.amount,
+            "status": "pending",
+            "mode": decision.mode,
+            "reason": f"payout={asset.payout:g}",
+            "notes": "; ".join(score.warnings) if score.warnings else "",
+        }
+        signal_id = self.store.add_signal(record)
+        record["id"] = signal_id
+        self.store.log_event("signal", {k: record[k] for k in ("id", "asset", "direction", "confirmacion")})
+        self.on_event("signal", record)
+        if decision.mode == "real":
+            # Nunca se envía orden: el protocolo de ejecución no está verificado.
+            self.store.log_event(
+                "execution_blocked",
+                {"id": signal_id, "reason": risk_mod.can_trade_real(self.cfg)[1]},
+            )
+        return record
+
+    # --- resultados -------------------------------------------------------
+    @staticmethod
+    def outcome(direction: str, entry_price: float | None, close_price: float | None) -> str:
+        if entry_price is None or close_price is None:
+            return "UNKNOWN"
+        if abs(close_price - entry_price) < 1e-12:
+            return "DOJI"
+        if direction == "CALL":
+            return "WIN" if close_price > entry_price else "LOSS"
+        return "WIN" if close_price < entry_price else "LOSS"
+
+    def resolve_pending(self, now: float | None = None) -> list[dict]:
+        now = self.clock() if now is None else now
+        period = int(self.cfg.engine.get("timeframe", 60) or 60)
+        resolved: list[dict] = []
+        for signal in self.store.pending_signals():
+            entry_ts = signal.get("entry_ts")
+            if not entry_ts or now < float(entry_ts) + period:
+                continue
+            try:
+                payload = self.market.chart(signal["asset"], period)
+            except Exception as exc:  # noqa: BLE001
+                self.on_event("resolve_error", {"id": signal["id"], "error": str(exc)})
+                continue
+            series = candles_mod.parse_server_candles(payload.get("candles") or [])
+            ticks = candles_mod.rebuild_from_ticks(payload.get("history") or [])
+            by_from: dict[int, dict] = {c["from"]: c for c in series}
+            by_from.update(ticks)
+            candle = by_from.get(int(entry_ts))
+            if candle is None:
+                if now > float(entry_ts) + period * 10:
+                    self.store.log_event(
+                        "resolve_missing", {"id": signal["id"], "entry_ts": int(entry_ts)}
+                    )
+                continue
+            result = self.outcome(signal["direction"], signal.get("entry_price"), candle["close"])
+            self.store.resolve_signal(int(signal["id"]), result, candle["close"], now)
+            updated = dict(signal)
+            updated.update({"status": "resolved", "outcome": result, "exit_price": candle["close"]})
+            resolved.append(updated)
+            self.store.log_event(
+                "outcome", {"id": signal["id"], "outcome": result, "exit": candle["close"]}
+            )
+            self.on_event("outcome", updated)
+        return resolved

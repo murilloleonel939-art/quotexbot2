@@ -1,0 +1,218 @@
+{
+ "ativo": "BTCUSD_otc",
+ "ativo_normalizado": "BTCUSD_otc",
+ "direcao": "PUT",
+ "confirmacao": 71.67,
+ "confirmacao_base": 66.67,
+ "velas": [
+  {
+   "from": 1796751780,
+   "open": 47836.25,
+   "close": 47819.04,
+   "high": 47877.7,
+   "low": 47800.48,
+   "abertura": 47836.25,
+   "fechamento": 47819.04,
+   "alta": 47877.7,
+   "baixa": 47800.48
+  },
+  {
+   "from": 1796751840,
+   "open": 47819.04,
+   "close": 47775.52,
+   "high": 47829.87,
+   "low": 47772.26,
+   "abertura": 47819.04,
+   "fechamento": 47775.52,
+   "alta": 47829.87,
+   "baixa": 47772.26
+  },
+  {
+   "from": 1796751900,
+   "open": 47775.52,
+   "close": 47762.76,
+   "high": 47775.52,
+   "low": 47720.14,
+   "abertura": 47775.52,
+   "fechamento": 47762.76,
+   "alta": 47775.52,
+   "baixa": 47720.14
+  },
+  {
+   "from": 1796751960,
+   "open": 47762.76,
+   "close": 47797.6,
+   "high": 47797.6,
+   "low": 47741.29,
+   "abertura": 47762.76,
+   "fechamento": 47797.6,
+   "alta": 47797.6,
+   "baixa": 47741.29
+  },
+  {
+   "from": 1796752020,
+   "open": 47797.6,
+   "close": 47853.07,
+   "high": 47857.67,
+   "low": 47790.31,
+   "abertura": 47797.6,
+   "fechamento": 47853.07,
+   "alta": 47857.67,
+   "baixa": 47790.31
+  },
+  {
+   "from": 1796752080,
+   "open": 47853.07,
+   "close": 47825.27,
+   "high": 47855.61,
+   "low": 47791.47,
+   "abertura": 47853.07,
+   "fechamento": 47825.27,
+   "alta": 47855.61,
+   "baixa": 47791.47
+  },
+  {
+   "from": 1796752140,
+   "open": 47825.27,
+   "close": 47897.83,
+   "high": 47919.92,
+   "low": 47825.27,
+   "abertura": 47825.27,
+   "fechamento": 47897.83,
+   "alta": 47919.92,
+   "baixa": 47825.27
+  },
+  {
+   "from": 1796752200,
+   "open": 47903.14,
+   "close": 47875.54,
+   "high": 47932.91,
+   "low": 47870.44,
+   "abertura": 47903.14,
+   "fechamento": 47875.54,
+   "alta": 47932.91,
+   "baixa": 47870.44
+  },
+  {
+   "from": 1796752260,
+   "open": 47903.87,
+   "close": 47839.67,
+   "high": 47909.54,
+   "low": 47822.82,
+   "abertura": 47903.87,
+   "fechamento": 47839.67,
+   "alta": 47909.54,
+   "baixa": 47822.82
+  },
+  {
+   "from": 1796752320,
+   "open": 47839.67,
+   "close": 47793.77,
+   "high": 47839.67,
+   "low": 47780.45,
+   "abertura": 47839.67,
+   "fechamento": 47793.77,
+   "alta": 47839.67,
+   "baixa": 47780.45
+  },
+  {
+   "from": 1796752380,
+   "open": 47795.55,
+   "close": 47878.53,
+   "high": 47888.58,
+   "low": 47775.16,
+   "abertura": 47795.55,
+   "fechamento": 47878.53,
+   "alta": 47888.58,
+   "baixa": 47775.16
+  },
+  {
+   "from": 1796752440,
+   "open": 47871.63,
+   "close": 47908.42,
+   "high": 47908.42,
+   "low": 47848.02,
+   "abertura": 47871.63,
+   "fechamento": 47908.42,
+   "alta": 47908.42,
+   "baixa": 47848.02
+  },
+  {
+   "from": 1796752500,
+   "open": 47898.42,
+   "close": 47813.9,
+   "high": 47901.28,
+   "low": 47784.87,
+   "abertura": 47898.42,
+   "fechamento": 47813.9,
+   "alta": 47901.28,
+   "baixa": 47784.87
+  },
+  {
+   "from": 1796752560,
+   "open": 47806.42,
+   "close": 47777.4,
+   "high": 47859.22,
+   "low": 47777.4,
+   "abertura": 47806.42,
+   "fechamento": 47777.4,
+   "alta": 47859.22,
+   "baixa": 47777.4
+  },
+  {
+   "from": 1796752620,
+   "open": 47780.6,
+   "close": 47717.89,
+   "high": 47785.29,
+   "low": 47713.31,
+   "abertura": 47780.6,
+   "fechamento": 47717.89,
+   "alta": 47785.29,
+   "baixa": 47713.31
+  },
+  {
+   "from": 1796752680,
+   "open": 47715.06,
+   "close": 47718.38,
+   "high": 47721.77,
+   "low": 47715.06,
+   "abertura": 47715.06,
+   "fechamento": 47718.38,
+   "alta": 47721.77,
+   "baixa": 47715.06
+  }
+ ],
+ "percentuais": {
+  "verdes": 5,
+  "vermelhas": 10,
+  "cinzas": 0,
+  "percentual_verdes": 33.33333333333333,
+  "percentual_vermelhas": 66.66666666666666,
+  "percentual_cinzas": 0.0,
+  "total_velas": 15
+ },
+ "indicadores": {
+  "rsi": 42.29,
+  "adx": 27.02,
+  "plus_di": 21.63,
+  "minus_di": 28.91,
+  "adx_trend_strength": "forte",
+  "adx_direction": "baixa",
+  "confirmacao_rsi": false,
+  "confirmacao_adx": true
+ },
+ "timeframe": "M1",
+ "broker": "quotex",
+ "chart_path": "chart_BTCUSD_otc_1796752701.png",
+ "signal_id": 35266,
+ "preco_entrada": 47717.89,
+ "horario_entrada": "14:59",
+ "proxima_vela": {
+  "horario": "14:59",
+  "timestamp": 1796752740.0,
+  "segundos_restantes": 38,
+  "data_formatada": "08/12/2026 14:59"
+ },
+ "broker_url": "https://broker-qx.pro/?lid=2102767",
+ "ativo_display": "Bitcoin (OTC)"
+}

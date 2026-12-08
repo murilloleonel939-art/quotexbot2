@@ -1,0 +1,50 @@
+# quotexbot — despliegue por git (Coolify), sin archivos del host.
+#
+# Toda la configuración entra por variables `QB_*` (Coolify las define en su UI).
+# NO se monta `config.yaml`: en un deploy desde git ese bind crearía un
+# directorio vacío en /app/config.yaml y rompería el arranque.
+#
+# Variables a definir en Coolify:
+#   QB_EMAIL, QB_PASSWORD            (obligatorias)
+#   QB_PROXY, QB_PROXY_USER, QB_PROXY_PASS   (recomendadas: Cloudflare exige proxy)
+#   QB_IS_DEMO=0                     (debe coincidir con la cuenta de la sesión)
+#   QB_MODE=paper, QB_ALLOW_REAL=false, QB_AUTOSTART=1
+
+services:
+  quotexbot:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: quotexbot:latest
+    restart: unless-stopped
+    ports:
+      - "8000:8000"
+    # Chromium necesita memoria compartida generosa.
+    shm_size: "1gb"
+    environment:
+      QB_DISPLAY: ":99"
+      QB_APP_PORT: "8000"
+      # Credenciales y proxy (nunca en el repo).
+      QB_EMAIL: "${QB_EMAIL:-}"
+      QB_PASSWORD: "${QB_PASSWORD:-}"
+      QB_IS_DEMO: "${QB_IS_DEMO:-0}"
+      QB_PROXY: "${QB_PROXY:-}"
+      QB_PROXY_USER: "${QB_PROXY_USER:-}"
+      QB_PROXY_PASS: "${QB_PROXY_PASS:-}"
+      # Modo papel por defecto. Sin QB_ALLOW_REAL=true la UI no puede activar real.
+      QB_MODE: "${QB_MODE:-paper}"
+      QB_ALLOW_REAL: "${QB_ALLOW_REAL:-false}"
+      QB_AUTOSTART: "${QB_AUTOSTART:-1}"
+    volumes:
+      - quotexbot-data:/app/data
+      - quotexbot-charts:/app/charts
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:8000/api/health || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 60s
+
+volumes:
+  quotexbot-data:
+  quotexbot-charts:

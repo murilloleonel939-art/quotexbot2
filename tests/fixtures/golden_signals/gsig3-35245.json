@@ -1,0 +1,218 @@
+{
+ "ativo": "CADCHF_otc",
+ "ativo_normalizado": "CADCHF_otc",
+ "direcao": "CALL",
+ "confirmacao": 85.0,
+ "confirmacao_base": 80.0,
+ "velas": [
+  {
+   "from": 1796750520,
+   "open": 0.59755,
+   "close": 0.59761,
+   "high": 0.5977,
+   "low": 0.597,
+   "abertura": 0.59755,
+   "fechamento": 0.59761,
+   "alta": 0.5977,
+   "baixa": 0.597
+  },
+  {
+   "from": 1796750580,
+   "open": 0.59764,
+   "close": 0.5978,
+   "high": 0.59812,
+   "low": 0.59754,
+   "abertura": 0.59764,
+   "fechamento": 0.5978,
+   "alta": 0.59812,
+   "baixa": 0.59754
+  },
+  {
+   "from": 1796750640,
+   "open": 0.59771,
+   "close": 0.59812,
+   "high": 0.59854,
+   "low": 0.59766,
+   "abertura": 0.59771,
+   "fechamento": 0.59812,
+   "alta": 0.59854,
+   "baixa": 0.59766
+  },
+  {
+   "from": 1796750700,
+   "open": 0.59812,
+   "close": 0.59783,
+   "high": 0.59838,
+   "low": 0.5976,
+   "abertura": 0.59812,
+   "fechamento": 0.59783,
+   "alta": 0.59838,
+   "baixa": 0.5976
+  },
+  {
+   "from": 1796750760,
+   "open": 0.59783,
+   "close": 0.59734,
+   "high": 0.598,
+   "low": 0.59705,
+   "abertura": 0.59783,
+   "fechamento": 0.59734,
+   "alta": 0.598,
+   "baixa": 0.59705
+  },
+  {
+   "from": 1796750820,
+   "open": 0.59744,
+   "close": 0.59747,
+   "high": 0.59767,
+   "low": 0.59706,
+   "abertura": 0.59744,
+   "fechamento": 0.59747,
+   "alta": 0.59767,
+   "baixa": 0.59706
+  },
+  {
+   "from": 1796750880,
+   "open": 0.59745,
+   "close": 0.5984,
+   "high": 0.5984,
+   "low": 0.59726,
+   "abertura": 0.59745,
+   "fechamento": 0.5984,
+   "alta": 0.5984,
+   "baixa": 0.59726
+  },
+  {
+   "from": 1796750940,
+   "open": 0.59824,
+   "close": 0.59821,
+   "high": 0.59824,
+   "low": 0.59821,
+   "abertura": 0.59824,
+   "fechamento": 0.59821,
+   "alta": 0.59824,
+   "baixa": 0.59821
+  },
+  {
+   "from": 1796751000,
+   "open": 0.59821,
+   "close": 0.59859,
+   "high": 0.59887,
+   "low": 0.59794,
+   "abertura": 0.59821,
+   "fechamento": 0.59859,
+   "alta": 0.59887,
+   "baixa": 0.59794
+  },
+  {
+   "from": 1796751060,
+   "open": 0.59859,
+   "close": 0.59963,
+   "high": 0.59967,
+   "low": 0.59859,
+   "abertura": 0.59859,
+   "fechamento": 0.59963,
+   "alta": 0.59967,
+   "baixa": 0.59859
+  },
+  {
+   "from": 1796751120,
+   "open": 0.59963,
+   "close": 0.60071,
+   "high": 0.60071,
+   "low": 0.59956,
+   "abertura": 0.59963,
+   "fechamento": 0.60071,
+   "alta": 0.60071,
+   "baixa": 0.59956
+  },
+  {
+   "from": 1796751180,
+   "open": 0.60071,
+   "close": 0.60149,
+   "high": 0.602,
+   "low": 0.60059,
+   "abertura": 0.60071,
+   "fechamento": 0.60149,
+   "alta": 0.602,
+   "baixa": 0.60059
+  },
+  {
+   "from": 1796751240,
+   "open": 0.60149,
+   "close": 0.60153,
+   "high": 0.60178,
+   "low": 0.60124,
+   "abertura": 0.60149,
+   "fechamento": 0.60153,
+   "alta": 0.60178,
+   "baixa": 0.60124
+  },
+  {
+   "from": 1796751300,
+   "open": 0.60153,
+   "close": 0.60154,
+   "high": 0.60157,
+   "low": 0.60106,
+   "abertura": 0.60153,
+   "fechamento": 0.60154,
+   "alta": 0.60157,
+   "baixa": 0.60106
+  },
+  {
+   "from": 1796751360,
+   "open": 0.60154,
+   "close": 0.602,
+   "high": 0.6021,
+   "low": 0.60152,
+   "abertura": 0.60154,
+   "fechamento": 0.602,
+   "alta": 0.6021,
+   "baixa": 0.60152
+  },
+  {
+   "from": 1796751420,
+   "open": 0.60198,
+   "close": 0.60209,
+   "high": 0.60209,
+   "low": 0.60198,
+   "abertura": 0.60198,
+   "fechamento": 0.60209,
+   "alta": 0.60209,
+   "baixa": 0.60198
+  }
+ ],
+ "percentuais": {
+  "verdes": 12,
+  "vermelhas": 3,
+  "cinzas": 0,
+  "percentual_verdes": 80.0,
+  "percentual_vermelhas": 20.0,
+  "percentual_cinzas": 0.0,
+  "total_velas": 15
+ },
+ "indicadores": {
+  "rsi": 84.68,
+  "adx": 65.17,
+  "plus_di": 51.72,
+  "minus_di": 6.97,
+  "adx_trend_strength": "forte",
+  "adx_direction": "alta",
+  "confirmacao_rsi": false,
+  "confirmacao_adx": true
+ },
+ "timeframe": "M1",
+ "broker": "quotex",
+ "chart_path": "chart_CADCHF_otc_1796751443.png",
+ "signal_id": 35245,
+ "preco_entrada": 0.602,
+ "horario_entrada": "14:38",
+ "proxima_vela": {
+  "horario": "14:38",
+  "timestamp": 1796751480.0,
+  "segundos_restantes": 37,
+  "data_formatada": "08/12/2026 14:38"
+ },
+ "broker_url": "https://broker-qx.pro/?lid=2102767",
+ "ativo_display": "CAD/CHF (OTC)"
+}

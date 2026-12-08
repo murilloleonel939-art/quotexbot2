@@ -1,0 +1,32 @@
+# credenciales y datos locales
+config.yaml
+.env
+
+# datos y artefactos
+*.db
+*.db-wal
+*.db-shm
+data/
+charts/
+ssid.json
+*.png
+!app/static/*.png
+
+# node
+node_modules/
+bridge/profile*/
+bridge/profiles/
+
+# python
+__pycache__/
+*.pyc
+.pytest_cache/
+.venv/
+
+# evidencia de la ingeniería inversa: NO se versiona.
+# `recon/` y `qx/` contienen cookies de sesión de Del Rey, SSIDs válidos de
+# Quotex y perfiles de Chromium. Los datos de señal que necesitan los tests
+# están copiados y saneados en tests/fixtures/golden_signals/.
+recon/
+qx/
+fit*.py

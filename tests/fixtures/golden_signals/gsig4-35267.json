@@ -1,0 +1,218 @@
+{
+ "ativo": "USDARS_otc",
+ "ativo_normalizado": "USDARS_otc",
+ "direcao": "CALL",
+ "confirmacao": 78.33,
+ "confirmacao_base": 73.33,
+ "velas": [
+  {
+   "from": 1796751840,
+   "open": 1740.9,
+   "close": 1741.1,
+   "high": 1741.18,
+   "low": 1740.9,
+   "abertura": 1740.9,
+   "fechamento": 1741.1,
+   "alta": 1741.18,
+   "baixa": 1740.9
+  },
+  {
+   "from": 1796751900,
+   "open": 1741.1,
+   "close": 1742.07,
+   "high": 1742.07,
+   "low": 1741.1,
+   "abertura": 1741.1,
+   "fechamento": 1742.07,
+   "alta": 1742.07,
+   "baixa": 1741.1
+  },
+  {
+   "from": 1796751960,
+   "open": 1742.07,
+   "close": 1742.64,
+   "high": 1742.65,
+   "low": 1742.06,
+   "abertura": 1742.07,
+   "fechamento": 1742.64,
+   "alta": 1742.65,
+   "baixa": 1742.06
+  },
+  {
+   "from": 1796752020,
+   "open": 1742.64,
+   "close": 1742.98,
+   "high": 1743.0,
+   "low": 1742.55,
+   "abertura": 1742.64,
+   "fechamento": 1742.98,
+   "alta": 1743.0,
+   "baixa": 1742.55
+  },
+  {
+   "from": 1796752080,
+   "open": 1742.98,
+   "close": 1742.52,
+   "high": 1743.0,
+   "low": 1742.4,
+   "abertura": 1742.98,
+   "fechamento": 1742.52,
+   "alta": 1743.0,
+   "baixa": 1742.4
+  },
+  {
+   "from": 1796752140,
+   "open": 1742.55,
+   "close": 1742.41,
+   "high": 1742.63,
+   "low": 1742.06,
+   "abertura": 1742.55,
+   "fechamento": 1742.41,
+   "alta": 1742.63,
+   "baixa": 1742.06
+  },
+  {
+   "from": 1796752200,
+   "open": 1742.38,
+   "close": 1742.79,
+   "high": 1742.93,
+   "low": 1742.38,
+   "abertura": 1742.38,
+   "fechamento": 1742.79,
+   "alta": 1742.93,
+   "baixa": 1742.38
+  },
+  {
+   "from": 1796752260,
+   "open": 1742.82,
+   "close": 1742.71,
+   "high": 1742.99,
+   "low": 1742.68,
+   "abertura": 1742.82,
+   "fechamento": 1742.71,
+   "alta": 1742.99,
+   "baixa": 1742.68
+  },
+  {
+   "from": 1796752320,
+   "open": 1742.69,
+   "close": 1742.77,
+   "high": 1742.86,
+   "low": 1742.34,
+   "abertura": 1742.69,
+   "fechamento": 1742.77,
+   "alta": 1742.86,
+   "baixa": 1742.34
+  },
+  {
+   "from": 1796752380,
+   "open": 1742.77,
+   "close": 1742.39,
+   "high": 1742.77,
+   "low": 1742.39,
+   "abertura": 1742.77,
+   "fechamento": 1742.39,
+   "alta": 1742.77,
+   "baixa": 1742.39
+  },
+  {
+   "from": 1796752440,
+   "open": 1742.36,
+   "close": 1743.19,
+   "high": 1743.38,
+   "low": 1742.35,
+   "abertura": 1742.36,
+   "fechamento": 1743.19,
+   "alta": 1743.38,
+   "baixa": 1742.35
+  },
+  {
+   "from": 1796752500,
+   "open": 1743.19,
+   "close": 1743.4,
+   "high": 1743.47,
+   "low": 1742.98,
+   "abertura": 1743.19,
+   "fechamento": 1743.4,
+   "alta": 1743.47,
+   "baixa": 1742.98
+  },
+  {
+   "from": 1796752560,
+   "open": 1743.43,
+   "close": 1744.2,
+   "high": 1744.27,
+   "low": 1743.43,
+   "abertura": 1743.43,
+   "fechamento": 1744.2,
+   "alta": 1744.27,
+   "baixa": 1743.43
+  },
+  {
+   "from": 1796752620,
+   "open": 1744.22,
+   "close": 1744.49,
+   "high": 1744.67,
+   "low": 1743.98,
+   "abertura": 1744.22,
+   "fechamento": 1744.49,
+   "alta": 1744.67,
+   "baixa": 1743.98
+  },
+  {
+   "from": 1796752680,
+   "open": 1744.49,
+   "close": 1744.64,
+   "high": 1744.89,
+   "low": 1744.46,
+   "abertura": 1744.49,
+   "fechamento": 1744.64,
+   "alta": 1744.89,
+   "baixa": 1744.46
+  },
+  {
+   "from": 1796752740,
+   "open": 1744.64,
+   "close": 1744.56,
+   "high": 1744.68,
+   "low": 1744.56,
+   "abertura": 1744.64,
+   "fechamento": 1744.56,
+   "alta": 1744.68,
+   "baixa": 1744.56
+  }
+ ],
+ "percentuais": {
+  "verdes": 11,
+  "vermelhas": 4,
+  "cinzas": 0,
+  "percentual_verdes": 73.33333333333333,
+  "percentual_vermelhas": 26.666666666666668,
+  "percentual_cinzas": 0.0,
+  "total_velas": 15
+ },
+ "indicadores": {
+  "rsi": 81.61,
+  "adx": 68.87,
+  "plus_di": 50.89,
+  "minus_di": 9.82,
+  "adx_trend_strength": "forte",
+  "adx_direction": "alta",
+  "confirmacao_rsi": false,
+  "confirmacao_adx": true
+ },
+ "timeframe": "M1",
+ "broker": "quotex",
+ "chart_path": "chart_USDARS_otc_1796752749.png",
+ "signal_id": 35267,
+ "preco_entrada": 1744.64,
+ "horario_entrada": "15:00",
+ "proxima_vela": {
+  "horario": "15:00",
+  "timestamp": 1796752800.0,
+  "segundos_restantes": 51,
+  "data_formatada": "08/12/2026 15:00"
+ },
+ "broker_url": "https://broker-qx.pro/?lid=2102767",
+ "ativo_display": "USD/ARS (OTC)"
+}

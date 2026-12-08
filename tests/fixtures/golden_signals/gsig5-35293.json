@@ -1,0 +1,218 @@
+{
+ "ativo": "USDEGP_otc",
+ "ativo_normalizado": "USDEGP_otc",
+ "direcao": "CALL",
+ "confirmacao": 85.0,
+ "confirmacao_base": 80.0,
+ "velas": [
+  {
+   "from": 1796753100,
+   "open": 53.0855,
+   "close": 53.0856,
+   "high": 53.086,
+   "low": 53.0833,
+   "abertura": 53.0855,
+   "fechamento": 53.0856,
+   "alta": 53.086,
+   "baixa": 53.0833
+  },
+  {
+   "from": 1796753160,
+   "open": 53.086,
+   "close": 53.0907,
+   "high": 53.0912,
+   "low": 53.086,
+   "abertura": 53.086,
+   "fechamento": 53.0907,
+   "alta": 53.0912,
+   "baixa": 53.086
+  },
+  {
+   "from": 1796753220,
+   "open": 53.0908,
+   "close": 53.0901,
+   "high": 53.0917,
+   "low": 53.0901,
+   "abertura": 53.0908,
+   "fechamento": 53.0901,
+   "alta": 53.0917,
+   "baixa": 53.0901
+  },
+  {
+   "from": 1796753280,
+   "open": 53.0901,
+   "close": 53.0926,
+   "high": 53.093,
+   "low": 53.0901,
+   "abertura": 53.0901,
+   "fechamento": 53.0926,
+   "alta": 53.093,
+   "baixa": 53.0901
+  },
+  {
+   "from": 1796753340,
+   "open": 53.0926,
+   "close": 53.0921,
+   "high": 53.0936,
+   "low": 53.0917,
+   "abertura": 53.0926,
+   "fechamento": 53.0921,
+   "alta": 53.0936,
+   "baixa": 53.0917
+  },
+  {
+   "from": 1796753400,
+   "open": 53.0931,
+   "close": 53.0942,
+   "high": 53.0955,
+   "low": 53.0924,
+   "abertura": 53.0931,
+   "fechamento": 53.0942,
+   "alta": 53.0955,
+   "baixa": 53.0924
+  },
+  {
+   "from": 1796753460,
+   "open": 53.0942,
+   "close": 53.0944,
+   "high": 53.0951,
+   "low": 53.0924,
+   "abertura": 53.0942,
+   "fechamento": 53.0944,
+   "alta": 53.0951,
+   "baixa": 53.0924
+  },
+  {
+   "from": 1796753520,
+   "open": 53.0921,
+   "close": 53.0925,
+   "high": 53.0925,
+   "low": 53.0909,
+   "abertura": 53.0921,
+   "fechamento": 53.0925,
+   "alta": 53.0925,
+   "baixa": 53.0909
+  },
+  {
+   "from": 1796753580,
+   "open": 53.0925,
+   "close": 53.0949,
+   "high": 53.0953,
+   "low": 53.092,
+   "abertura": 53.0925,
+   "fechamento": 53.0949,
+   "alta": 53.0953,
+   "baixa": 53.092
+  },
+  {
+   "from": 1796753640,
+   "open": 53.0951,
+   "close": 53.0971,
+   "high": 53.0971,
+   "low": 53.0936,
+   "abertura": 53.0951,
+   "fechamento": 53.0971,
+   "alta": 53.0971,
+   "baixa": 53.0936
+  },
+  {
+   "from": 1796753700,
+   "open": 53.0969,
+   "close": 53.0975,
+   "high": 53.0976,
+   "low": 53.0956,
+   "abertura": 53.0969,
+   "fechamento": 53.0975,
+   "alta": 53.0976,
+   "baixa": 53.0956
+  },
+  {
+   "from": 1796753760,
+   "open": 53.0975,
+   "close": 53.0977,
+   "high": 53.0982,
+   "low": 53.0963,
+   "abertura": 53.0975,
+   "fechamento": 53.0977,
+   "alta": 53.0982,
+   "baixa": 53.0963
+  },
+  {
+   "from": 1796753820,
+   "open": 53.0977,
+   "close": 53.0976,
+   "high": 53.0979,
+   "low": 53.0954,
+   "abertura": 53.0977,
+   "fechamento": 53.0976,
+   "alta": 53.0979,
+   "baixa": 53.0954
+  },
+  {
+   "from": 1796753880,
+   "open": 53.0976,
+   "close": 53.0986,
+   "high": 53.0986,
+   "low": 53.0966,
+   "abertura": 53.0976,
+   "fechamento": 53.0986,
+   "alta": 53.0986,
+   "baixa": 53.0966
+  },
+  {
+   "from": 1796753940,
+   "open": 53.0986,
+   "close": 53.0997,
+   "high": 53.1003,
+   "low": 53.0983,
+   "abertura": 53.0986,
+   "fechamento": 53.0997,
+   "alta": 53.1003,
+   "baixa": 53.0983
+  },
+  {
+   "from": 1796754000,
+   "open": 53.0997,
+   "close": 53.0997,
+   "high": 53.1005,
+   "low": 53.0994,
+   "abertura": 53.0997,
+   "fechamento": 53.0997,
+   "alta": 53.1005,
+   "baixa": 53.0994
+  }
+ ],
+ "percentuais": {
+  "verdes": 12,
+  "vermelhas": 3,
+  "cinzas": 0,
+  "percentual_verdes": 80.0,
+  "percentual_vermelhas": 20.0,
+  "percentual_cinzas": 0.0,
+  "total_velas": 15
+ },
+ "indicadores": {
+  "rsi": 84.73,
+  "adx": 86.98,
+  "plus_di": 45.36,
+  "minus_di": 6.19,
+  "adx_trend_strength": "forte",
+  "adx_direction": "alta",
+  "confirmacao_rsi": false,
+  "confirmacao_adx": true
+ },
+ "timeframe": "M1",
+ "broker": "quotex",
+ "chart_path": "chart_USDEGP_otc_1796754022.png",
+ "signal_id": 35293,
+ "preco_entrada": 53.0997,
+ "horario_entrada": "15:21",
+ "proxima_vela": {
+  "horario": "15:21",
+  "timestamp": 1796754060.0,
+  "segundos_restantes": 38,
+  "data_formatada": "08/12/2026 15:21"
+ },
+ "broker_url": "https://broker-qx.pro/?lid=2102767",
+ "ativo_display": "USD/EGP (OTC)"
+}

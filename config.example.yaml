@@ -1,0 +1,45 @@
+# quotexbot — configuración de ejemplo
+# Copia este archivo a `config.yaml` y rellena las credenciales.
+# `config.yaml` NO se versiona (.gitignore) y NUNCA se expone por la API.
+
+broker:
+  email: "tu-correo@ejemplo.com"
+  password: "tu-password"
+  # Debe coincidir con la cuenta de la sesión: 0 si el login es de la cuenta real
+  # (el SSID se rechaza/cierra si se pide la otra modalidad).
+  is_demo: 0
+  proxy: "http://isp.decodo.com:10001"   # vacío = sin proxy
+  proxy_user: "usuario-proxy"
+  proxy_pass: "password-proxy"
+  bridge_port: 8899              # WS local del bridge Node
+  wname: ""
+
+engine:
+  timeframe: 60                  # M1 (el motor original está fijado a M1)
+  window: 15                     # velas cerradas evaluadas
+  min_base: 66.67                # umbral de emisión: 10 de 15 velas
+  min_payout: 0                  # payout mínimo del activo (%)
+  max_assets: 20                 # activos por barrido (0 = todos los OTC)
+  asset_classes: ["cryptocurrency", "currency", "commodity", "stock"]
+  excluded_assets: []
+  scan_interval: 60
+  adx_approx: true               # el ADX es aproximado (ver README)
+  stale_seconds: 45
+
+risk:
+  mode: paper                    # paper | real
+  allow_real: false              # segundo cerrojo: sin esto, la UI no puede activar real
+  entry_amount: 1.0
+  martingale: true
+  martingale_levels: 1           # máximo 10
+  martingale_multiplier: 2.0
+  daily_goal: 0                  # 0 = sin meta
+  daily_stop: 0                  # 0 = sin stop
+  max_ops_per_day: 20
+
+app:
+  host: "0.0.0.0"
+  port: 8000
+  data_dir: "data"
+  charts_dir: "charts"
+  autostart_engine: true

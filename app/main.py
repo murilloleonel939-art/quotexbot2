@@ -1,0 +1,259 @@
+"""API FastAPI + UI estática de quotexbot.
+
+Endpoints:
+
+    GET  /                    UI (mobile-first, tema oscuro)
+    GET  /api/health          liveness + estado del bridge (sin secretos)
+    GET  /api/status          estado completo del ciclo (idempotente)
+    GET  /api/signals         historial de señales
+    GET  /api/signals/{id}    una señal
+    GET  /api/stats           win rate global y por confirmación
+    GET  /api/settings        ajustes (SIN credenciales)
+    PUT  /api/settings        cambia ajustes permitidos
+    POST /api/mode            paper | real (real exige confirmación explícita)
+    POST /api/engine/start    arranca el barrido
+    POST /api/engine/stop     detiene el barrido
+    GET  /api/charts/{name}   PNG de la señal
+    WS   /ws                  eventos del motor en vivo
+
+Las credenciales del broker **nunca** salen por la API (`Config.sanitized()`).
+"""
+
+from __future__ import annotations
+
+import asyncio
+import contextlib
+import json
+import os
+import time
+from pathlib import Path
+
+from fastapi import FastAPI, HTTPException, Query, Request, WebSocket, WebSocketDisconnect
+from fastapi.responses import FileResponse, JSONResponse
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel, Field
+
+from app.store import Store
+from engine import risk as risk_mod
+from engine.config import Config, apply_overrides, load_config, save_settings
+from engine.service import EngineService
+
+ROOT = Path(__file__).resolve().parent.parent
+STATIC_DIR = Path(__file__).resolve().parent / "static"
+VERSION = "1.0.0"
+REAL_CONFIRMATION_TOKEN = "ENTIENDO EL RIESGO"
+
+
+class ModeBody(BaseModel):
+    mode: str
+    confirm: str | None = None
+
+
+class SettingsBody(BaseModel):
+    engine: dict = Field(default_factory=dict)
+    risk: dict = Field(default_factory=dict)
+
+
+def create_app(
+    config_path: str | os.PathLike | None = None,
+    *,
+    autostart: bool | None = None,
+    cfg: Config | None = None,
+) -> FastAPI:
+    config = cfg or load_config(config_path)
+    store = Store(config.data_dir / "quotexbot.db")
+    config.charts_dir.mkdir(parents=True, exist_ok=True)
+    service = EngineService(config, store)
+    should_autostart = (
+        bool(config.app.get("autostart_engine", True)) if autostart is None else autostart
+    )
+    sockets: list[WebSocket] = []
+
+    @contextlib.asynccontextmanager
+    async def lifespan(app: FastAPI):
+        if should_autostart:
+            service.start()
+        task = asyncio.create_task(_broadcast_loop(app))
+        try:
+            yield
+        finally:
+            task.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await task
+            service.shutdown()
+
+    app = FastAPI(title="quotexbot", version=VERSION, lifespan=lifespan)
+    app.state.cfg = config
+    app.state.store = store
+    app.state.service = service
+
+    # --- estáticos --------------------------------------------------------
+    if STATIC_DIR.exists():
+        app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
+
+    @app.get("/", include_in_schema=False)
+    def index() -> FileResponse:
+        page = STATIC_DIR / "index.html"
+        if not page.exists():
+            raise HTTPException(status_code=500, detail="UI no encontrada")
+        return FileResponse(page)
+
+    @app.get("/favicon.ico", include_in_schema=False)
+    def favicon():
+        icon = STATIC_DIR / "favicon.svg"
+        if icon.exists():
+            return FileResponse(icon, media_type="image/svg+xml")
+        return JSONResponse(status_code=204, content=None)
+
+    # --- salud / estado ---------------------------------------------------
+    @app.get("/api/health")
+    def health() -> dict:
+        return {
+            "status": "ok",
+            "version": VERSION,
+            "uptime": round(max(0.0, time.time() - service.started_at), 1) if service.started_at else 0.0,
+            "engine_running": service.running,
+            "bridge_phase": service.bridge_phase,
+            "bridge_ready": bool(
+                service.supervisor is not None
+                and service.supervisor.client is not None
+                and service.supervisor.client.connected
+            ),
+            "mode": config.mode,
+            "credentials_configured": config.has_credentials(),
+            "ts": time.time(),
+        }
+
+    @app.get("/api/status")
+    def status() -> dict:
+        return service.status()
+
+    # --- señales ----------------------------------------------------------
+    @app.get("/api/signals")
+    def signals(limit: int = Query(50, ge=1, le=500), offset: int = Query(0, ge=0)) -> dict:
+        rows = store.list_signals(limit=limit, offset=offset)
+        return {"count": len(rows), "signals": rows}
+
+    @app.get("/api/signals/{signal_id}")
+    def signal_detail(signal_id: int) -> dict:
+        row = store.get_signal(signal_id)
+        if row is None:
+            raise HTTPException(status_code=404, detail="señal no encontrada")
+        return row
+
+    @app.get("/api/stats")
+    def stats() -> dict:
+        return store.stats()
+
+    @app.get("/api/events")
+    def events(limit: int = Query(50, ge=1, le=500)) -> dict:
+        return {"events": store.recent_events(limit=limit)}
+
+    # --- ajustes ----------------------------------------------------------
+    @app.get("/api/settings")
+    def get_settings() -> dict:
+        return config.sanitized()
+
+    @app.put("/api/settings")
+    def put_settings(body: SettingsBody) -> dict:
+        apply_overrides(config, body.model_dump())
+        store.set_setting("overrides", body.model_dump())
+        with contextlib.suppress(OSError):
+            save_settings(config)
+        service._on_event("settings", {"updated": True})
+        return {"ok": True, "settings": config.sanitized()}
+
+    @app.post("/api/mode")
+    def set_mode(body: ModeBody) -> dict:
+        mode = (body.mode or "").strip().lower()
+        if mode not in {"paper", "real"}:
+            raise HTTPException(status_code=400, detail="mode debe ser 'paper' o 'real'")
+        if mode == "paper":
+            config.data["risk"]["mode"] = "paper"
+            config.real_mode_armed = False
+            service._on_event("mode", {"mode": "paper"})
+            return {"ok": True, "mode": "paper", "armed": False}
+        if not config.risk.get("allow_real"):
+            raise HTTPException(
+                status_code=409,
+                detail="modo real deshabilitado: falta `risk.allow_real: true` en config.yaml",
+            )
+        if (body.confirm or "").strip().upper() != REAL_CONFIRMATION_TOKEN:
+            raise HTTPException(
+                status_code=400,
+                detail=f"confirmación requerida: escribe '{REAL_CONFIRMATION_TOKEN}'",
+            )
+        config.data["risk"]["mode"] = "real"
+        config.real_mode_armed = True
+        service._on_event("mode", {"mode": "real", "armed": True})
+        store.log_event("mode_real_armed", {"ts": time.time()})
+        return {
+            "ok": True,
+            "mode": "real",
+            "armed": True,
+            "note": risk_mod.can_trade_real(config)[1],
+        }
+
+    # --- motor ------------------------------------------------------------
+    @app.post("/api/engine/start")
+    def engine_start() -> dict:
+        started = service.start()
+        return {"ok": True, "started": started, "running": service.running}
+
+    @app.post("/api/engine/stop")
+    def engine_stop() -> dict:
+        stopped = service.stop()
+        return {"ok": True, "stopped": stopped, "running": service.running}
+
+    # --- gráficos ---------------------------------------------------------
+    @app.get("/api/charts/{name}")
+    def chart(name: str):
+        if "/" in name or "\\" in name or name.startswith(".") or ".." in name:
+            raise HTTPException(status_code=400, detail="nombre inválido")
+        path = (config.charts_dir / name).resolve()
+        if not str(path).startswith(str(config.charts_dir.resolve())):
+            raise HTTPException(status_code=400, detail="ruta inválida")
+        if not path.is_file():
+            raise HTTPException(status_code=404, detail="gráfico no encontrado")
+        return FileResponse(path, media_type="image/png")
+
+    # --- websocket --------------------------------------------------------
+    @app.websocket("/ws")
+    async def websocket(ws: WebSocket) -> None:
+        await ws.accept()
+        sockets.append(ws)
+        await ws.send_text(json.dumps({"type": "status", "data": service.status()}, default=str))
+        try:
+            while True:
+                try:
+                    message = await asyncio.wait_for(ws.receive_text(), timeout=0.5)
+                except asyncio.TimeoutError:
+                    message = None
+                if message is not None:
+                    with contextlib.suppress(json.JSONDecodeError):
+                        payload = json.loads(message)
+                        if payload.get("type") == "ping":
+                            await ws.send_text(json.dumps({"type": "pong", "ts": time.time()}))
+        except WebSocketDisconnect:
+            return
+        except Exception:  # noqa: BLE001
+            return
+        finally:
+            with contextlib.suppress(ValueError):
+                sockets.remove(ws)
+
+    async def _broadcast_loop(application: FastAPI) -> None:
+        while True:
+            await asyncio.sleep(0.5)
+            events = service.bus.drain()
+            if not events:
+                continue
+            for event in events:
+                for socket in list(sockets):
+                    with contextlib.suppress(Exception):
+                        await socket.send_text(json.dumps(event, default=str))
+
+    return app
+
+
+app = create_app()

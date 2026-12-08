@@ -1,0 +1,218 @@
+{
+ "ativo": "BCHUSD_otc",
+ "ativo_normalizado": "BCHUSD_otc",
+ "direcao": "PUT",
+ "confirmacao": 91.67,
+ "confirmacao_base": 86.67,
+ "velas": [
+  {
+   "from": 1796751000,
+   "open": 221.39,
+   "close": 220.8,
+   "high": 221.45,
+   "low": 220.8,
+   "abertura": 221.39,
+   "fechamento": 220.8,
+   "alta": 221.45,
+   "baixa": 220.8
+  },
+  {
+   "from": 1796751060,
+   "open": 220.8,
+   "close": 220.62,
+   "high": 220.9,
+   "low": 220.27,
+   "abertura": 220.8,
+   "fechamento": 220.62,
+   "alta": 220.9,
+   "baixa": 220.27
+  },
+  {
+   "from": 1796751120,
+   "open": 220.62,
+   "close": 220.53,
+   "high": 221.09,
+   "low": 220.41,
+   "abertura": 220.62,
+   "fechamento": 220.53,
+   "alta": 221.09,
+   "baixa": 220.41
+  },
+  {
+   "from": 1796751180,
+   "open": 220.44,
+   "close": 221.41,
+   "high": 221.45,
+   "low": 220.44,
+   "abertura": 220.44,
+   "fechamento": 221.41,
+   "alta": 221.45,
+   "baixa": 220.44
+  },
+  {
+   "from": 1796751240,
+   "open": 221.52,
+   "close": 221.18,
+   "high": 221.56,
+   "low": 220.74,
+   "abertura": 221.52,
+   "fechamento": 221.18,
+   "alta": 221.56,
+   "baixa": 220.74
+  },
+  {
+   "from": 1796751300,
+   "open": 221.18,
+   "close": 220.14,
+   "high": 221.29,
+   "low": 220.14,
+   "abertura": 221.18,
+   "fechamento": 220.14,
+   "alta": 221.29,
+   "baixa": 220.14
+  },
+  {
+   "from": 1796751360,
+   "open": 220.42,
+   "close": 219.9,
+   "high": 220.44,
+   "low": 219.86,
+   "abertura": 220.42,
+   "fechamento": 219.9,
+   "alta": 220.44,
+   "baixa": 219.86
+  },
+  {
+   "from": 1796751420,
+   "open": 219.92,
+   "close": 219.25,
+   "high": 220.03,
+   "low": 219.22,
+   "abertura": 219.92,
+   "fechamento": 219.25,
+   "alta": 220.03,
+   "baixa": 219.22
+  },
+  {
+   "from": 1796751480,
+   "open": 219.25,
+   "close": 219.19,
+   "high": 219.4,
+   "low": 218.75,
+   "abertura": 219.25,
+   "fechamento": 219.19,
+   "alta": 219.4,
+   "baixa": 218.75
+  },
+  {
+   "from": 1796751540,
+   "open": 219.22,
+   "close": 218.9,
+   "high": 219.83,
+   "low": 218.9,
+   "abertura": 219.22,
+   "fechamento": 218.9,
+   "alta": 219.83,
+   "baixa": 218.9
+  },
+  {
+   "from": 1796751600,
+   "open": 218.87,
+   "close": 217.91,
+   "high": 219.34,
+   "low": 217.91,
+   "abertura": 218.87,
+   "fechamento": 217.91,
+   "alta": 219.34,
+   "baixa": 217.91
+  },
+  {
+   "from": 1796751660,
+   "open": 217.91,
+   "close": 217.51,
+   "high": 217.95,
+   "low": 217.3,
+   "abertura": 217.91,
+   "fechamento": 217.51,
+   "alta": 217.95,
+   "baixa": 217.3
+  },
+  {
+   "from": 1796751720,
+   "open": 217.51,
+   "close": 218.51,
+   "high": 218.75,
+   "low": 217.48,
+   "abertura": 217.51,
+   "fechamento": 218.51,
+   "alta": 218.75,
+   "baixa": 217.48
+  },
+  {
+   "from": 1796751780,
+   "open": 218.51,
+   "close": 217.49,
+   "high": 218.57,
+   "low": 217.49,
+   "abertura": 218.51,
+   "fechamento": 217.49,
+   "alta": 218.57,
+   "baixa": 217.49
+  },
+  {
+   "from": 1796751840,
+   "open": 217.49,
+   "close": 217.46,
+   "high": 217.66,
+   "low": 217.06,
+   "abertura": 217.49,
+   "fechamento": 217.46,
+   "alta": 217.66,
+   "baixa": 217.06
+  },
+  {
+   "from": 1796751900,
+   "open": 217.46,
+   "close": 217.45,
+   "high": 217.46,
+   "low": 217.39,
+   "abertura": 217.46,
+   "fechamento": 217.45,
+   "alta": 217.46,
+   "baixa": 217.39
+  }
+ ],
+ "percentuais": {
+  "verdes": 2,
+  "vermelhas": 13,
+  "cinzas": 0,
+  "percentual_verdes": 13.333333333333334,
+  "percentual_vermelhas": 86.66666666666667,
+  "percentual_cinzas": 0.0,
+  "total_velas": 15
+ },
+ "indicadores": {
+  "rsi": 26.48,
+  "adx": 42.73,
+  "plus_di": 15.38,
+  "minus_di": 37.02,
+  "adx_trend_strength": "forte",
+  "adx_direction": "baixa",
+  "confirmacao_rsi": false,
+  "confirmacao_adx": true
+ },
+ "timeframe": "M1",
+ "broker": "quotex",
+ "chart_path": "chart_BCHUSD_otc_1796751933.png",
+ "signal_id": 35255,
+ "preco_entrada": 217.46,
+ "horario_entrada": "14:47",
+ "proxima_vela": {
+  "horario": "14:47",
+  "timestamp": 1796752020.0,
+  "segundos_restantes": 86,
+  "data_formatada": "08/12/2026 14:47"
+ },
+ "broker_url": "https://broker-qx.pro/?lid=2102767",
+ "ativo_display": "Bitcoin Cash (OTC)"
+}

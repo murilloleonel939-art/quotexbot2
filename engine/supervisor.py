@@ -1,0 +1,269 @@
+"""Supervisor del bridge Node: Xvfb, login y stream, con reintentos.
+
+El bridge vive fuera del proceso Python (Node + Chromium). Este módulo lo
+levanta y lo vigila:
+
+1. Asegura un display X (Xvfb) porque Chromium **headful** es obligatorio:
+   headless muere en el desafío de Cloudflare (`qx/QX_ACCESO.md` §2).
+2. Si no hay SSID válido en SQLite, ejecuta `bridge/login.js` (headful, tipeo
+   real, Enter) y guarda el SSID devuelto.
+3. Arranca `bridge/stream.js` con ese SSID y espera a que el WS local responda.
+4. Si el stream muere por `unauthorized` (exit code 3), rehace login y reintenta
+   con backoff. Nunca martillea.
+"""
+
+from __future__ import annotations
+
+import atexit
+import json
+import os
+import shutil
+import signal
+import subprocess
+import time
+from pathlib import Path
+from typing import Callable
+
+from engine.bridge_client import BridgeClient, BridgeError
+from engine.config import Config
+
+ROOT = Path(__file__).resolve().parent.parent
+BRIDGE_DIR = ROOT / "bridge"
+LOGIN_SCRIPT = BRIDGE_DIR / "login.js"
+STREAM_SCRIPT = BRIDGE_DIR / "stream.js"
+
+# Códigos de salida del stream (contrato con bridge/stream.js)
+EXIT_AUTH_FAILED = 3
+EXIT_BROWSER_FAILED = 4
+
+DISPLAY = os.environ.get("QB_DISPLAY", ":99")
+SCREEN = os.environ.get("QB_SCREEN", "1366x900x24")
+
+
+class SupervisorError(RuntimeError):
+    pass
+
+
+class BridgeSupervisor:
+    def __init__(
+        self,
+        cfg: Config,
+        store,
+        on_event: Callable[[str, dict], None] | None = None,
+        log_path: Path | None = None,
+    ):
+        self.cfg = cfg
+        self.store = store
+        self._on_event = on_event or (lambda kind, data: None)
+        self.log_path = log_path or (cfg.data_dir / "bridge.log")
+        self.client: BridgeClient | None = None
+        self._stream: subprocess.Popen | None = None
+        self._xvfb: subprocess.Popen | None = None
+        self._login_proc: subprocess.Popen | None = None
+        self.log_path.parent.mkdir(parents=True, exist_ok=True)
+        atexit.register(self.stop)
+
+    # --- utilidades -------------------------------------------------------
+    def _event(self, kind: str, data: dict | None = None) -> None:
+        try:
+            self._on_event(kind, data or {})
+        except Exception:  # noqa: BLE001 - nunca romper el motor por un callback
+            pass
+
+    def _log(self, message: str) -> None:
+        line = f"[{time.strftime('%Y-%m-%d %H:%M:%S')}] {message}\n"
+        try:
+            with self.log_path.open("a", encoding="utf-8") as handle:
+                handle.write(line)
+        except OSError:
+            pass
+        self._event("bridge_log", {"message": message})
+
+    def _append_output(self, proc: subprocess.Popen, prefix: str) -> None:
+        """Vuelca stdout/stderr del proceso al log del bridge (sin credenciales)."""
+        try:
+            out, err = proc.communicate(timeout=1)
+        except subprocess.TimeoutExpired:
+            return
+        for chunk, tag in ((out, "out"), (err, "err")):
+            if chunk:
+                text = chunk.decode("utf-8", "replace") if isinstance(chunk, bytes) else str(chunk)
+                for line in text.strip().splitlines()[-40:]:
+                    self._log(f"{prefix}[{tag}] {line}")
+
+    # --- display ----------------------------------------------------------
+    def ensure_display(self) -> str:
+        display = DISPLAY
+        socket_path = f"/tmp/.X11-unix/X{display.lstrip(':')}"
+        if os.path.exists(socket_path):
+            os.environ["DISPLAY"] = display
+            return display
+        xvfb = shutil.which("Xvfb")
+        if not xvfb:
+            raise SupervisorError("Xvfb no está instalado: Chromium headful no puede arrancar")
+        self._xvfb = subprocess.Popen(
+            [xvfb, display, "-screen", "0", SCREEN],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            start_new_session=True,
+        )
+        for _ in range(40):
+            if os.path.exists(socket_path):
+                break
+            time.sleep(0.25)
+        if not os.path.exists(socket_path):
+            raise SupervisorError(f"Xvfb no levantó en {display}")
+        os.environ["DISPLAY"] = display
+        self._log(f"Xvfb levantado en {display} ({SCREEN})")
+        return display
+
+    def _node(self) -> str:
+        node = os.environ.get("QB_NODE") or shutil.which("node")
+        if not node:
+            raise SupervisorError("node no está en PATH")
+        return node
+
+    # --- login ------------------------------------------------------------
+    def login(self, timeout: float = 180.0) -> str:
+        """Ejecuta bridge/login.js y devuelve el SSID extraído."""
+        self.ensure_display()
+        if not self.cfg.has_credentials():
+            raise SupervisorError("faltan credenciales del broker en config.yaml o entorno")
+        out_path = self.cfg.data_dir / "ssid.json"
+        out_path.parent.mkdir(parents=True, exist_ok=True)
+        payload = {
+            "email": self.cfg.broker.get("email"),
+            "password": self.cfg.broker.get("password"),
+            "proxy": self.cfg.broker.get("proxy") or "",
+            "proxy_user": self.cfg.broker.get("proxy_user") or "",
+            "proxy_pass": self.cfg.broker.get("proxy_pass") or "",
+            "is_demo": int(self.cfg.broker.get("is_demo", 0)),
+            "out": str(out_path),
+            "profile_root": str(self.cfg.data_dir / "profiles"),
+        }
+        self._log("login: arrancando Chromium headful bajo Xvfb…")
+        self._event("bridge_phase", {"phase": "login"})
+        env = dict(os.environ)
+        env["DISPLAY"] = os.environ.get("DISPLAY", DISPLAY)
+        proc = subprocess.run(
+            [self._node(), str(LOGIN_SCRIPT), "--json", json.dumps(payload)],
+            capture_output=True,
+            text=True,
+            timeout=timeout,
+            env=env,
+        )
+        if proc.stdout:
+            for line in proc.stdout.strip().splitlines()[-10:]:
+                self._log(f"login[out] {line}")
+        if proc.stderr:
+            for line in proc.stderr.strip().splitlines()[-10:]:
+                self._log(f"login[err] {line}")
+        if proc.returncode != 0:
+            raise SupervisorError(f"login falló (exit {proc.returncode}); ver {self.log_path}")
+        ssid = ""
+        try:
+            ssid = (json.loads(out_path.read_text(encoding="utf-8")) or {}).get("ssid", "")
+        except (OSError, ValueError):
+            ssid = ""
+        if not ssid:
+            raise SupervisorError("login terminó sin SSID")
+        self.store.save_ssid(ssid)
+        self._log(f"login: SSID obtenido (len={len(ssid)})")
+        return ssid
+
+    # --- stream -----------------------------------------------------------
+    def _start_stream(self, ssid: str) -> None:
+        self.ensure_display()
+        port = int(self.cfg.broker.get("bridge_port") or 8899)
+        payload = {
+            "ssid": ssid,
+            "port": port,
+            "host": "127.0.0.1",
+            "is_demo": int(self.cfg.broker.get("is_demo", 0)),
+            "proxy": self.cfg.broker.get("proxy") or "",
+            "proxy_user": self.cfg.broker.get("proxy_user") or "",
+            "proxy_pass": self.cfg.broker.get("proxy_pass") or "",
+            "profile_root": str(self.cfg.data_dir / "profiles"),
+            "log": str(self.log_path),
+            "period": int(self.cfg.engine.get("timeframe", 60)),
+        }
+        env = dict(os.environ)
+        env["DISPLAY"] = os.environ.get("DISPLAY", DISPLAY)
+        log_handle = self.log_path.open("a", encoding="utf-8")
+        self._stream = subprocess.Popen(
+            [self._node(), str(STREAM_SCRIPT), "--json", json.dumps(payload)],
+            stdout=log_handle,
+            stderr=subprocess.STDOUT,
+            env=env,
+            start_new_session=True,
+        )
+        self._log(f"stream: proceso node arrancado (pid {self._stream.pid}), puerto {port}")
+
+    def wait_ready(self, timeout: float = 120.0) -> BridgeClient:
+        """Espera a que el bridge local esté autorizado contra Quotex."""
+        port = int(self.cfg.broker.get("bridge_port") or 8899)
+        deadline = time.time() + timeout
+        client = BridgeClient(port=port, logger=self._log)
+        while time.time() < deadline:
+            if self._stream is not None and self._stream.poll() is not None:
+                raise SupervisorError(f"el stream murió (exit {self._stream.returncode})")
+            try:
+                if not client.connected:
+                    client.connect(retries=1, delay=0)
+                status = client.status()
+                if status.get("authorized"):
+                    self.client = client
+                    self._log("stream: bridge autorizado")
+                    self._event("bridge_phase", {"phase": "ready"})
+                    return client
+            except BridgeError:
+                client.close()
+            time.sleep(1.0)
+        client.close()
+        raise SupervisorError(f"el bridge no quedó listo en {timeout:.0f}s")
+
+    # --- API --------------------------------------------------------------
+    def ensure(self, attempts: int = 3) -> BridgeClient:
+        """Garantiza un bridge autorizado, rehaciendo login si hace falta."""
+        ssid = self.store.get_ssid()
+        last_error: Exception | None = None
+        for attempt in range(1, attempts + 1):
+            try:
+                if not ssid:
+                    ssid = self.login()
+                if self._stream is None or self._stream.poll() is not None:
+                    self._start_stream(ssid)
+                return self.wait_ready()
+            except (SupervisorError, BridgeError) as exc:
+                last_error = exc
+                self._log(f"bridge: intento {attempt}/{attempts} falló: {exc}")
+                self.stop()
+                ssid = ""
+                time.sleep(min(30, 5 * attempt))
+        raise SupervisorError(f"bridge no disponible: {last_error}")
+
+    def restart_with_login(self) -> BridgeClient:
+        self.stop()
+        return self.ensure()
+
+    def stop(self) -> None:
+        for proc_name in ("_stream", "_xvfb", "_login_proc"):
+            proc: subprocess.Popen | None = getattr(self, proc_name, None)
+            if proc is None:
+                continue
+            try:
+                if proc.poll() is None:
+                    try:
+                        os.killpg(os.getpgid(proc.pid), signal.SIGTERM)
+                    except (ProcessLookupError, PermissionError):
+                        proc.terminate()
+                    try:
+                        proc.wait(timeout=5)
+                    except subprocess.TimeoutExpired:
+                        proc.kill()
+            except Exception:  # noqa: BLE001
+                pass
+            setattr(self, proc_name, None)
+        if self.client is not None:
+            self.client.close()
+            self.client = None

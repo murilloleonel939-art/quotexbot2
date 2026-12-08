@@ -1,0 +1,218 @@
+{
+ "ativo": "ETCUSD_otc",
+ "ativo_normalizado": "ETCUSD_otc",
+ "direcao": "CALL",
+ "confirmacao": 78.33,
+ "confirmacao_base": 73.33,
+ "velas": [
+  {
+   "from": 1796750220,
+   "open": 4.686,
+   "close": 4.684,
+   "high": 4.687,
+   "low": 4.677,
+   "abertura": 4.686,
+   "fechamento": 4.684,
+   "alta": 4.687,
+   "baixa": 4.677
+  },
+  {
+   "from": 1796750280,
+   "open": 4.684,
+   "close": 4.69,
+   "high": 4.693,
+   "low": 4.681,
+   "abertura": 4.684,
+   "fechamento": 4.69,
+   "alta": 4.693,
+   "baixa": 4.681
+  },
+  {
+   "from": 1796750340,
+   "open": 4.69,
+   "close": 4.695,
+   "high": 4.698,
+   "low": 4.687,
+   "abertura": 4.69,
+   "fechamento": 4.695,
+   "alta": 4.698,
+   "baixa": 4.687
+  },
+  {
+   "from": 1796750400,
+   "open": 4.696,
+   "close": 4.698,
+   "high": 4.704,
+   "low": 4.693,
+   "abertura": 4.696,
+   "fechamento": 4.698,
+   "alta": 4.704,
+   "baixa": 4.693
+  },
+  {
+   "from": 1796750460,
+   "open": 4.699,
+   "close": 4.7,
+   "high": 4.704,
+   "low": 4.692,
+   "abertura": 4.699,
+   "fechamento": 4.7,
+   "alta": 4.704,
+   "baixa": 4.692
+  },
+  {
+   "from": 1796750520,
+   "open": 4.7,
+   "close": 4.705,
+   "high": 4.706,
+   "low": 4.698,
+   "abertura": 4.7,
+   "fechamento": 4.705,
+   "alta": 4.706,
+   "baixa": 4.698
+  },
+  {
+   "from": 1796750580,
+   "open": 4.704,
+   "close": 4.705,
+   "high": 4.71,
+   "low": 4.701,
+   "abertura": 4.704,
+   "fechamento": 4.705,
+   "alta": 4.71,
+   "baixa": 4.701
+  },
+  {
+   "from": 1796750640,
+   "open": 4.705,
+   "close": 4.695,
+   "high": 4.706,
+   "low": 4.695,
+   "abertura": 4.705,
+   "fechamento": 4.695,
+   "alta": 4.706,
+   "baixa": 4.695
+  },
+  {
+   "from": 1796750700,
+   "open": 4.691,
+   "close": 4.693,
+   "high": 4.693,
+   "low": 4.687,
+   "abertura": 4.691,
+   "fechamento": 4.693,
+   "alta": 4.693,
+   "baixa": 4.687
+  },
+  {
+   "from": 1796750760,
+   "open": 4.693,
+   "close": 4.687,
+   "high": 4.693,
+   "low": 4.681,
+   "abertura": 4.693,
+   "fechamento": 4.687,
+   "alta": 4.693,
+   "baixa": 4.681
+  },
+  {
+   "from": 1796750820,
+   "open": 4.686,
+   "close": 4.696,
+   "high": 4.7,
+   "low": 4.685,
+   "abertura": 4.686,
+   "fechamento": 4.696,
+   "alta": 4.7,
+   "baixa": 4.685
+  },
+  {
+   "from": 1796750880,
+   "open": 4.696,
+   "close": 4.709,
+   "high": 4.711,
+   "low": 4.696,
+   "abertura": 4.696,
+   "fechamento": 4.709,
+   "alta": 4.711,
+   "baixa": 4.696
+  },
+  {
+   "from": 1796750940,
+   "open": 4.708,
+   "close": 4.717,
+   "high": 4.721,
+   "low": 4.707,
+   "abertura": 4.708,
+   "fechamento": 4.717,
+   "alta": 4.721,
+   "baixa": 4.707
+  },
+  {
+   "from": 1796751000,
+   "open": 4.717,
+   "close": 4.708,
+   "high": 4.719,
+   "low": 4.703,
+   "abertura": 4.717,
+   "fechamento": 4.708,
+   "alta": 4.719,
+   "baixa": 4.703
+  },
+  {
+   "from": 1796751060,
+   "open": 4.708,
+   "close": 4.719,
+   "high": 4.719,
+   "low": 4.706,
+   "abertura": 4.708,
+   "fechamento": 4.719,
+   "alta": 4.719,
+   "baixa": 4.706
+  },
+  {
+   "from": 1796751120,
+   "open": 4.719,
+   "close": 4.719,
+   "high": 4.72,
+   "low": 4.719,
+   "abertura": 4.719,
+   "fechamento": 4.719,
+   "alta": 4.72,
+   "baixa": 4.719
+  }
+ ],
+ "percentuais": {
+  "verdes": 11,
+  "vermelhas": 4,
+  "cinzas": 0,
+  "percentual_verdes": 73.33333333333333,
+  "percentual_vermelhas": 26.666666666666668,
+  "percentual_cinzas": 0.0,
+  "total_velas": 15
+ },
+ "indicadores": {
+  "rsi": 69.66,
+  "adx": 57.82,
+  "plus_di": 30.54,
+  "minus_di": 14.97,
+  "adx_trend_strength": "forte",
+  "adx_direction": "alta",
+  "confirmacao_rsi": false,
+  "confirmacao_adx": true
+ },
+ "timeframe": "M1",
+ "broker": "quotex",
+ "chart_path": "chart_ETCUSD_otc_1796751142.png",
+ "signal_id": 35238,
+ "preco_entrada": 4.719,
+ "horario_entrada": "14:33",
+ "proxima_vela": {
+  "horario": "14:33",
+  "timestamp": 1796751180.0,
+  "segundos_restantes": 38,
+  "data_formatada": "08/12/2026 14:33"
+ },
+ "broker_url": "https://broker-qx.pro/?lid=2102767",
+ "ativo_display": "Ethereum Classic (OTC)"
+}

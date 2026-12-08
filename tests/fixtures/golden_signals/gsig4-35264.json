@@ -1,0 +1,218 @@
+{
+ "ativo": "TONUSD_otc",
+ "ativo_normalizado": "TONUSD_otc",
+ "direcao": "PUT",
+ "confirmacao": 78.33,
+ "confirmacao_base": 73.33,
+ "velas": [
+  {
+   "from": 1796751720,
+   "open": 0.7864,
+   "close": 0.7854,
+   "high": 0.7873,
+   "low": 0.7845,
+   "abertura": 0.7864,
+   "fechamento": 0.7854,
+   "alta": 0.7873,
+   "baixa": 0.7845
+  },
+  {
+   "from": 1796751780,
+   "open": 0.7855,
+   "close": 0.7856,
+   "high": 0.7858,
+   "low": 0.7842,
+   "abertura": 0.7855,
+   "fechamento": 0.7856,
+   "alta": 0.7858,
+   "baixa": 0.7842
+  },
+  {
+   "from": 1796751840,
+   "open": 0.7856,
+   "close": 0.785,
+   "high": 0.7857,
+   "low": 0.7834,
+   "abertura": 0.7856,
+   "fechamento": 0.785,
+   "alta": 0.7857,
+   "baixa": 0.7834
+  },
+  {
+   "from": 1796751900,
+   "open": 0.785,
+   "close": 0.7891,
+   "high": 0.7892,
+   "low": 0.785,
+   "abertura": 0.785,
+   "fechamento": 0.7891,
+   "alta": 0.7892,
+   "baixa": 0.785
+  },
+  {
+   "from": 1796751960,
+   "open": 0.7887,
+   "close": 0.7881,
+   "high": 0.7892,
+   "low": 0.7879,
+   "abertura": 0.7887,
+   "fechamento": 0.7881,
+   "alta": 0.7892,
+   "baixa": 0.7879
+  },
+  {
+   "from": 1796752020,
+   "open": 0.7881,
+   "close": 0.7867,
+   "high": 0.7882,
+   "low": 0.7861,
+   "abertura": 0.7881,
+   "fechamento": 0.7867,
+   "alta": 0.7882,
+   "baixa": 0.7861
+  },
+  {
+   "from": 1796752080,
+   "open": 0.7867,
+   "close": 0.7859,
+   "high": 0.7869,
+   "low": 0.7849,
+   "abertura": 0.7867,
+   "fechamento": 0.7859,
+   "alta": 0.7869,
+   "baixa": 0.7849
+  },
+  {
+   "from": 1796752140,
+   "open": 0.786,
+   "close": 0.7858,
+   "high": 0.7867,
+   "low": 0.785,
+   "abertura": 0.786,
+   "fechamento": 0.7858,
+   "alta": 0.7867,
+   "baixa": 0.785
+  },
+  {
+   "from": 1796752200,
+   "open": 0.7857,
+   "close": 0.7855,
+   "high": 0.7866,
+   "low": 0.7854,
+   "abertura": 0.7857,
+   "fechamento": 0.7855,
+   "alta": 0.7866,
+   "baixa": 0.7854
+  },
+  {
+   "from": 1796752260,
+   "open": 0.7855,
+   "close": 0.7815,
+   "high": 0.7855,
+   "low": 0.7815,
+   "abertura": 0.7855,
+   "fechamento": 0.7815,
+   "alta": 0.7855,
+   "baixa": 0.7815
+  },
+  {
+   "from": 1796752320,
+   "open": 0.7815,
+   "close": 0.7829,
+   "high": 0.7829,
+   "low": 0.7812,
+   "abertura": 0.7815,
+   "fechamento": 0.7829,
+   "alta": 0.7829,
+   "baixa": 0.7812
+  },
+  {
+   "from": 1796752380,
+   "open": 0.7829,
+   "close": 0.7819,
+   "high": 0.7835,
+   "low": 0.7818,
+   "abertura": 0.7829,
+   "fechamento": 0.7819,
+   "alta": 0.7835,
+   "baixa": 0.7818
+  },
+  {
+   "from": 1796752440,
+   "open": 0.7819,
+   "close": 0.7818,
+   "high": 0.783,
+   "low": 0.7802,
+   "abertura": 0.7819,
+   "fechamento": 0.7818,
+   "alta": 0.783,
+   "baixa": 0.7802
+  },
+  {
+   "from": 1796752500,
+   "open": 0.7819,
+   "close": 0.7839,
+   "high": 0.7844,
+   "low": 0.7818,
+   "abertura": 0.7819,
+   "fechamento": 0.7839,
+   "alta": 0.7844,
+   "baixa": 0.7818
+  },
+  {
+   "from": 1796752560,
+   "open": 0.7839,
+   "close": 0.7834,
+   "high": 0.785,
+   "low": 0.7832,
+   "abertura": 0.7839,
+   "fechamento": 0.7834,
+   "alta": 0.785,
+   "baixa": 0.7832
+  },
+  {
+   "from": 1796752620,
+   "open": 0.7839,
+   "close": 0.784,
+   "high": 0.7842,
+   "low": 0.7839,
+   "abertura": 0.7839,
+   "fechamento": 0.784,
+   "alta": 0.7842,
+   "baixa": 0.7839
+  }
+ ],
+ "percentuais": {
+  "verdes": 4,
+  "vermelhas": 11,
+  "cinzas": 0,
+  "percentual_verdes": 26.666666666666668,
+  "percentual_vermelhas": 73.33333333333333,
+  "percentual_cinzas": 0.0,
+  "total_velas": 15
+ },
+ "indicadores": {
+  "rsi": 44.32,
+  "adx": 38.92,
+  "plus_di": 19.68,
+  "minus_di": 31.94,
+  "adx_trend_strength": "forte",
+  "adx_direction": "baixa",
+  "confirmacao_rsi": false,
+  "confirmacao_adx": true
+ },
+ "timeframe": "M1",
+ "broker": "quotex",
+ "chart_path": "chart_TONUSD_otc_1796752641.png",
+ "signal_id": 35264,
+ "preco_entrada": 0.7834,
+ "horario_entrada": "14:58",
+ "proxima_vela": {
+  "horario": "14:58",
+  "timestamp": 1796752680.0,
+  "segundos_restantes": 38,
+  "data_formatada": "08/12/2026 14:58"
+ },
+ "broker_url": "https://broker-qx.pro/?lid=2102767",
+ "ativo_display": "Toncoin (OTC)"
+}

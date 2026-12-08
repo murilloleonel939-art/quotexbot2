@@ -1,0 +1,218 @@
+{
+ "ativo": "AVAUSD_otc",
+ "ativo_normalizado": "AVAUSD_otc",
+ "direcao": "CALL",
+ "confirmacao": 85.0,
+ "confirmacao_base": 80.0,
+ "velas": [
+  {
+   "from": 1796752620,
+   "open": 4.26,
+   "close": 4.265,
+   "high": 4.268,
+   "low": 4.257,
+   "abertura": 4.26,
+   "fechamento": 4.265,
+   "alta": 4.268,
+   "baixa": 4.257
+  },
+  {
+   "from": 1796752680,
+   "open": 4.265,
+   "close": 4.268,
+   "high": 4.275,
+   "low": 4.258,
+   "abertura": 4.265,
+   "fechamento": 4.268,
+   "alta": 4.275,
+   "baixa": 4.258
+  },
+  {
+   "from": 1796752740,
+   "open": 4.268,
+   "close": 4.282,
+   "high": 4.292,
+   "low": 4.265,
+   "abertura": 4.268,
+   "fechamento": 4.282,
+   "alta": 4.292,
+   "baixa": 4.265
+  },
+  {
+   "from": 1796752800,
+   "open": 4.259,
+   "close": 4.24,
+   "high": 4.26,
+   "low": 4.24,
+   "abertura": 4.259,
+   "fechamento": 4.24,
+   "alta": 4.26,
+   "baixa": 4.24
+  },
+  {
+   "from": 1796752860,
+   "open": 4.24,
+   "close": 4.253,
+   "high": 4.255,
+   "low": 4.24,
+   "abertura": 4.24,
+   "fechamento": 4.253,
+   "alta": 4.255,
+   "baixa": 4.24
+  },
+  {
+   "from": 1796752920,
+   "open": 4.253,
+   "close": 4.271,
+   "high": 4.275,
+   "low": 4.252,
+   "abertura": 4.253,
+   "fechamento": 4.271,
+   "alta": 4.275,
+   "baixa": 4.252
+  },
+  {
+   "from": 1796752980,
+   "open": 4.271,
+   "close": 4.282,
+   "high": 4.287,
+   "low": 4.266,
+   "abertura": 4.271,
+   "fechamento": 4.282,
+   "alta": 4.287,
+   "baixa": 4.266
+  },
+  {
+   "from": 1796753040,
+   "open": 4.282,
+   "close": 4.289,
+   "high": 4.303,
+   "low": 4.273,
+   "abertura": 4.282,
+   "fechamento": 4.289,
+   "alta": 4.303,
+   "baixa": 4.273
+  },
+  {
+   "from": 1796753100,
+   "open": 4.289,
+   "close": 4.259,
+   "high": 4.297,
+   "low": 4.259,
+   "abertura": 4.289,
+   "fechamento": 4.259,
+   "alta": 4.297,
+   "baixa": 4.259
+  },
+  {
+   "from": 1796753160,
+   "open": 4.259,
+   "close": 4.267,
+   "high": 4.284,
+   "low": 4.258,
+   "abertura": 4.259,
+   "fechamento": 4.267,
+   "alta": 4.284,
+   "baixa": 4.258
+  },
+  {
+   "from": 1796753220,
+   "open": 4.265,
+   "close": 4.283,
+   "high": 4.306,
+   "low": 4.265,
+   "abertura": 4.265,
+   "fechamento": 4.283,
+   "alta": 4.306,
+   "baixa": 4.265
+  },
+  {
+   "from": 1796753280,
+   "open": 4.283,
+   "close": 4.294,
+   "high": 4.305,
+   "low": 4.282,
+   "abertura": 4.283,
+   "fechamento": 4.294,
+   "alta": 4.305,
+   "baixa": 4.282
+  },
+  {
+   "from": 1796753340,
+   "open": 4.294,
+   "close": 4.277,
+   "high": 4.298,
+   "low": 4.267,
+   "abertura": 4.294,
+   "fechamento": 4.277,
+   "alta": 4.298,
+   "baixa": 4.267
+  },
+  {
+   "from": 1796753400,
+   "open": 4.278,
+   "close": 4.284,
+   "high": 4.295,
+   "low": 4.276,
+   "abertura": 4.278,
+   "fechamento": 4.284,
+   "alta": 4.295,
+   "baixa": 4.276
+  },
+  {
+   "from": 1796753460,
+   "open": 4.284,
+   "close": 4.299,
+   "high": 4.306,
+   "low": 4.284,
+   "abertura": 4.284,
+   "fechamento": 4.299,
+   "alta": 4.306,
+   "baixa": 4.284
+  },
+  {
+   "from": 1796753520,
+   "open": 4.299,
+   "close": 4.301,
+   "high": 4.301,
+   "low": 4.299,
+   "abertura": 4.299,
+   "fechamento": 4.301,
+   "alta": 4.301,
+   "baixa": 4.299
+  }
+ ],
+ "percentuais": {
+  "verdes": 12,
+  "vermelhas": 3,
+  "cinzas": 0,
+  "percentual_verdes": 80.0,
+  "percentual_vermelhas": 20.0,
+  "percentual_cinzas": 0.0,
+  "total_velas": 15
+ },
+ "indicadores": {
+  "rsi": 58.02,
+  "adx": 38.63,
+  "plus_di": 28.0,
+  "minus_di": 14.67,
+  "adx_trend_strength": "forte",
+  "adx_direction": "alta",
+  "confirmacao_rsi": false,
+  "confirmacao_adx": true
+ },
+ "timeframe": "M1",
+ "broker": "quotex",
+ "chart_path": "chart_AVAUSD_otc_1796753540.png",
+ "signal_id": 35283,
+ "preco_entrada": 4.299,
+ "horario_entrada": "15:13",
+ "proxima_vela": {
+  "horario": "15:13",
+  "timestamp": 1796753580.0,
+  "segundos_restantes": 39,
+  "data_formatada": "08/12/2026 15:13"
+ },
+ "broker_url": "https://broker-qx.pro/?lid=2102767",
+ "ativo_display": "Avalanche (OTC)"
+}

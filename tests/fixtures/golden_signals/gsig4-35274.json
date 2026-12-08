@@ -1,0 +1,218 @@
+{
+ "ativo": "ETHUSD_otc",
+ "ativo_normalizado": "ETHUSD_otc",
+ "direcao": "CALL",
+ "confirmacao": 78.33,
+ "confirmacao_base": 73.33,
+ "velas": [
+  {
+   "from": 1796752080,
+   "open": 1408.01,
+   "close": 1409.65,
+   "high": 1409.75,
+   "low": 1407.74,
+   "abertura": 1408.01,
+   "fechamento": 1409.65,
+   "alta": 1409.75,
+   "baixa": 1407.74
+  },
+  {
+   "from": 1796752140,
+   "open": 1409.46,
+   "close": 1408.39,
+   "high": 1410.12,
+   "low": 1408.17,
+   "abertura": 1409.46,
+   "fechamento": 1408.39,
+   "alta": 1410.12,
+   "baixa": 1408.17
+  },
+  {
+   "from": 1796752200,
+   "open": 1408.39,
+   "close": 1411.15,
+   "high": 1411.48,
+   "low": 1407.38,
+   "abertura": 1408.39,
+   "fechamento": 1411.15,
+   "alta": 1411.48,
+   "baixa": 1407.38
+  },
+  {
+   "from": 1796752260,
+   "open": 1411.26,
+   "close": 1412.79,
+   "high": 1412.86,
+   "low": 1411.1,
+   "abertura": 1411.26,
+   "fechamento": 1412.79,
+   "alta": 1412.86,
+   "baixa": 1411.1
+  },
+  {
+   "from": 1796752320,
+   "open": 1412.79,
+   "close": 1414.25,
+   "high": 1414.45,
+   "low": 1412.75,
+   "abertura": 1412.79,
+   "fechamento": 1414.25,
+   "alta": 1414.45,
+   "baixa": 1412.75
+  },
+  {
+   "from": 1796752380,
+   "open": 1414.25,
+   "close": 1412.61,
+   "high": 1414.52,
+   "low": 1412.41,
+   "abertura": 1414.25,
+   "fechamento": 1412.61,
+   "alta": 1414.52,
+   "baixa": 1412.41
+  },
+  {
+   "from": 1796752440,
+   "open": 1412.82,
+   "close": 1411.11,
+   "high": 1413.11,
+   "low": 1411.09,
+   "abertura": 1412.82,
+   "fechamento": 1411.11,
+   "alta": 1413.11,
+   "baixa": 1411.09
+  },
+  {
+   "from": 1796752500,
+   "open": 1410.99,
+   "close": 1412.2,
+   "high": 1412.47,
+   "low": 1410.51,
+   "abertura": 1410.99,
+   "fechamento": 1412.2,
+   "alta": 1412.47,
+   "baixa": 1410.51
+  },
+  {
+   "from": 1796752560,
+   "open": 1412.68,
+   "close": 1414.72,
+   "high": 1414.72,
+   "low": 1412.52,
+   "abertura": 1412.68,
+   "fechamento": 1414.72,
+   "alta": 1414.72,
+   "baixa": 1412.52
+  },
+  {
+   "from": 1796752620,
+   "open": 1414.54,
+   "close": 1415.77,
+   "high": 1416.1,
+   "low": 1413.65,
+   "abertura": 1414.54,
+   "fechamento": 1415.77,
+   "alta": 1416.1,
+   "baixa": 1413.65
+  },
+  {
+   "from": 1796752680,
+   "open": 1415.86,
+   "close": 1415.9,
+   "high": 1416.24,
+   "low": 1414.81,
+   "abertura": 1415.86,
+   "fechamento": 1415.9,
+   "alta": 1416.24,
+   "baixa": 1414.81
+  },
+  {
+   "from": 1796752740,
+   "open": 1415.9,
+   "close": 1418.13,
+   "high": 1418.39,
+   "low": 1414.75,
+   "abertura": 1415.9,
+   "fechamento": 1418.13,
+   "alta": 1418.39,
+   "baixa": 1414.75
+  },
+  {
+   "from": 1796752800,
+   "open": 1418.13,
+   "close": 1417.22,
+   "high": 1418.9,
+   "low": 1416.4,
+   "abertura": 1418.13,
+   "fechamento": 1417.22,
+   "alta": 1418.9,
+   "baixa": 1416.4
+  },
+  {
+   "from": 1796752860,
+   "open": 1417.39,
+   "close": 1421.03,
+   "high": 1421.03,
+   "low": 1417.27,
+   "abertura": 1417.39,
+   "fechamento": 1421.03,
+   "alta": 1421.03,
+   "baixa": 1417.27
+  },
+  {
+   "from": 1796752920,
+   "open": 1421.03,
+   "close": 1423.81,
+   "high": 1424.32,
+   "low": 1420.25,
+   "abertura": 1421.03,
+   "fechamento": 1423.81,
+   "alta": 1424.32,
+   "baixa": 1420.25
+  },
+  {
+   "from": 1796752980,
+   "open": 1423.81,
+   "close": 1423.84,
+   "high": 1424.07,
+   "low": 1423.81,
+   "abertura": 1423.81,
+   "fechamento": 1423.84,
+   "alta": 1424.07,
+   "baixa": 1423.81
+  }
+ ],
+ "percentuais": {
+  "verdes": 11,
+  "vermelhas": 4,
+  "cinzas": 0,
+  "percentual_verdes": 73.33333333333333,
+  "percentual_vermelhas": 26.666666666666668,
+  "percentual_cinzas": 0.0,
+  "total_velas": 15
+ },
+ "indicadores": {
+  "rsi": 78.57,
+  "adx": 72.55,
+  "plus_di": 45.95,
+  "minus_di": 6.22,
+  "adx_trend_strength": "forte",
+  "adx_direction": "alta",
+  "confirmacao_rsi": false,
+  "confirmacao_adx": true
+ },
+ "timeframe": "M1",
+ "broker": "quotex",
+ "chart_path": "chart_ETHUSD_otc_1796752989.png",
+ "signal_id": 35274,
+ "preco_entrada": 1423.81,
+ "horario_entrada": "15:04",
+ "proxima_vela": {
+  "horario": "15:04",
+  "timestamp": 1796753040.0,
+  "segundos_restantes": 51,
+  "data_formatada": "08/12/2026 15:04"
+ },
+ "broker_url": "https://broker-qx.pro/?lid=2102767",
+ "ativo_display": "Ethereum (OTC)"
+}

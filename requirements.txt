@@ -1,0 +1,12 @@
+# quotexbot — dependencias del motor y la API.
+# Todo lo que hay aquí ya está instalado en el entorno objetivo (Python 3.11).
+fastapi>=0.110
+uvicorn>=0.27
+PyYAML>=6.0
+numpy>=1.26
+Pillow>=10.0
+websockets>=12.0
+httpx>=0.27
+
+# Dev / tests (pytest no viene instalado por defecto en el entorno)
+pytest>=8.0

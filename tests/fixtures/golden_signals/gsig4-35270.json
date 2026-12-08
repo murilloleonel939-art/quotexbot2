@@ -1,0 +1,218 @@
+{
+ "ativo": "AXSUSD_otc",
+ "ativo_normalizado": "AXSUSD_otc",
+ "direcao": "CALL",
+ "confirmacao": 71.67,
+ "confirmacao_base": 66.67,
+ "velas": [
+  {
+   "from": 1796751960,
+   "open": 0.6421,
+   "close": 0.6413,
+   "high": 0.6423,
+   "low": 0.6403,
+   "abertura": 0.6421,
+   "fechamento": 0.6413,
+   "alta": 0.6423,
+   "baixa": 0.6403
+  },
+  {
+   "from": 1796752020,
+   "open": 0.6413,
+   "close": 0.6425,
+   "high": 0.6434,
+   "low": 0.6413,
+   "abertura": 0.6413,
+   "fechamento": 0.6425,
+   "alta": 0.6434,
+   "baixa": 0.6413
+  },
+  {
+   "from": 1796752080,
+   "open": 0.6425,
+   "close": 0.6392,
+   "high": 0.6427,
+   "low": 0.6392,
+   "abertura": 0.6425,
+   "fechamento": 0.6392,
+   "alta": 0.6427,
+   "baixa": 0.6392
+  },
+  {
+   "from": 1796752140,
+   "open": 0.6391,
+   "close": 0.6412,
+   "high": 0.6413,
+   "low": 0.6391,
+   "abertura": 0.6391,
+   "fechamento": 0.6412,
+   "alta": 0.6413,
+   "baixa": 0.6391
+  },
+  {
+   "from": 1796752200,
+   "open": 0.6411,
+   "close": 0.6403,
+   "high": 0.642,
+   "low": 0.6403,
+   "abertura": 0.6411,
+   "fechamento": 0.6403,
+   "alta": 0.642,
+   "baixa": 0.6403
+  },
+  {
+   "from": 1796752260,
+   "open": 0.6433,
+   "close": 0.6434,
+   "high": 0.6435,
+   "low": 0.6433,
+   "abertura": 0.6433,
+   "fechamento": 0.6434,
+   "alta": 0.6435,
+   "baixa": 0.6433
+  },
+  {
+   "from": 1796752320,
+   "open": 0.6439,
+   "close": 0.6423,
+   "high": 0.6451,
+   "low": 0.6418,
+   "abertura": 0.6439,
+   "fechamento": 0.6423,
+   "alta": 0.6451,
+   "baixa": 0.6418
+  },
+  {
+   "from": 1796752380,
+   "open": 0.6425,
+   "close": 0.6426,
+   "high": 0.6437,
+   "low": 0.6416,
+   "abertura": 0.6425,
+   "fechamento": 0.6426,
+   "alta": 0.6437,
+   "baixa": 0.6416
+  },
+  {
+   "from": 1796752440,
+   "open": 0.643,
+   "close": 0.6446,
+   "high": 0.6462,
+   "low": 0.6429,
+   "abertura": 0.643,
+   "fechamento": 0.6446,
+   "alta": 0.6462,
+   "baixa": 0.6429
+  },
+  {
+   "from": 1796752500,
+   "open": 0.6446,
+   "close": 0.6452,
+   "high": 0.6466,
+   "low": 0.6444,
+   "abertura": 0.6446,
+   "fechamento": 0.6452,
+   "alta": 0.6466,
+   "baixa": 0.6444
+  },
+  {
+   "from": 1796752560,
+   "open": 0.6454,
+   "close": 0.6465,
+   "high": 0.647,
+   "low": 0.6449,
+   "abertura": 0.6454,
+   "fechamento": 0.6465,
+   "alta": 0.647,
+   "baixa": 0.6449
+  },
+  {
+   "from": 1796752620,
+   "open": 0.6463,
+   "close": 0.6481,
+   "high": 0.6484,
+   "low": 0.6462,
+   "abertura": 0.6463,
+   "fechamento": 0.6481,
+   "alta": 0.6484,
+   "baixa": 0.6462
+  },
+  {
+   "from": 1796752680,
+   "open": 0.6481,
+   "close": 0.6506,
+   "high": 0.6506,
+   "low": 0.6473,
+   "abertura": 0.6481,
+   "fechamento": 0.6506,
+   "alta": 0.6506,
+   "baixa": 0.6473
+  },
+  {
+   "from": 1796752740,
+   "open": 0.6506,
+   "close": 0.6521,
+   "high": 0.6524,
+   "low": 0.6489,
+   "abertura": 0.6506,
+   "fechamento": 0.6521,
+   "alta": 0.6524,
+   "baixa": 0.6489
+  },
+  {
+   "from": 1796752800,
+   "open": 0.6521,
+   "close": 0.6511,
+   "high": 0.6522,
+   "low": 0.6508,
+   "abertura": 0.6521,
+   "fechamento": 0.6511,
+   "alta": 0.6522,
+   "baixa": 0.6508
+  },
+  {
+   "from": 1796752860,
+   "open": 0.6509,
+   "close": 0.6502,
+   "high": 0.6509,
+   "low": 0.6502,
+   "abertura": 0.6509,
+   "fechamento": 0.6502,
+   "alta": 0.6509,
+   "baixa": 0.6502
+  }
+ ],
+ "percentuais": {
+  "verdes": 10,
+  "vermelhas": 5,
+  "cinzas": 0,
+  "percentual_verdes": 66.66666666666666,
+  "percentual_vermelhas": 33.33333333333333,
+  "percentual_cinzas": 0.0,
+  "total_velas": 15
+ },
+ "indicadores": {
+  "rsi": 71.88,
+  "adx": 49.41,
+  "plus_di": 37.36,
+  "minus_di": 6.59,
+  "adx_trend_strength": "forte",
+  "adx_direction": "alta",
+  "confirmacao_rsi": false,
+  "confirmacao_adx": true
+ },
+ "timeframe": "M1",
+ "broker": "quotex",
+ "chart_path": "chart_AXSUSD_otc_1796752869.png",
+ "signal_id": 35270,
+ "preco_entrada": 0.6511,
+ "horario_entrada": "15:02",
+ "proxima_vela": {
+  "horario": "15:02",
+  "timestamp": 1796752920.0,
+  "segundos_restantes": 50,
+  "data_formatada": "08/12/2026 15:02"
+ },
+ "broker_url": "https://broker-qx.pro/?lid=2102767",
+ "ativo_display": "Axie Infinity (OTC)"
+}

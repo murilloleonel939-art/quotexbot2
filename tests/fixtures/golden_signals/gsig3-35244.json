@@ -1,0 +1,218 @@
+{
+ "ativo": "ATOUSD_otc",
+ "ativo_normalizado": "ATOUSD_otc",
+ "direcao": "PUT",
+ "confirmacao": 78.33,
+ "confirmacao_base": 73.33,
+ "velas": [
+  {
+   "from": 1796750460,
+   "open": 1.0365,
+   "close": 1.0354,
+   "high": 1.0367,
+   "low": 1.0351,
+   "abertura": 1.0365,
+   "fechamento": 1.0354,
+   "alta": 1.0367,
+   "baixa": 1.0351
+  },
+  {
+   "from": 1796750520,
+   "open": 1.0357,
+   "close": 1.0333,
+   "high": 1.0364,
+   "low": 1.0333,
+   "abertura": 1.0357,
+   "fechamento": 1.0333,
+   "alta": 1.0364,
+   "baixa": 1.0333
+  },
+  {
+   "from": 1796750580,
+   "open": 1.0333,
+   "close": 1.0292,
+   "high": 1.034,
+   "low": 1.0291,
+   "abertura": 1.0333,
+   "fechamento": 1.0292,
+   "alta": 1.034,
+   "baixa": 1.0291
+  },
+  {
+   "from": 1796750640,
+   "open": 1.0293,
+   "close": 1.0284,
+   "high": 1.0295,
+   "low": 1.0278,
+   "abertura": 1.0293,
+   "fechamento": 1.0284,
+   "alta": 1.0295,
+   "baixa": 1.0278
+  },
+  {
+   "from": 1796750700,
+   "open": 1.0284,
+   "close": 1.026,
+   "high": 1.0286,
+   "low": 1.0256,
+   "abertura": 1.0284,
+   "fechamento": 1.026,
+   "alta": 1.0286,
+   "baixa": 1.0256
+  },
+  {
+   "from": 1796750760,
+   "open": 1.026,
+   "close": 1.0229,
+   "high": 1.026,
+   "low": 1.0226,
+   "abertura": 1.026,
+   "fechamento": 1.0229,
+   "alta": 1.026,
+   "baixa": 1.0226
+  },
+  {
+   "from": 1796750820,
+   "open": 1.023,
+   "close": 1.0242,
+   "high": 1.0248,
+   "low": 1.0229,
+   "abertura": 1.023,
+   "fechamento": 1.0242,
+   "alta": 1.0248,
+   "baixa": 1.0229
+  },
+  {
+   "from": 1796750880,
+   "open": 1.0242,
+   "close": 1.0282,
+   "high": 1.0283,
+   "low": 1.0234,
+   "abertura": 1.0242,
+   "fechamento": 1.0282,
+   "alta": 1.0283,
+   "baixa": 1.0234
+  },
+  {
+   "from": 1796750940,
+   "open": 1.0275,
+   "close": 1.027,
+   "high": 1.0281,
+   "low": 1.0263,
+   "abertura": 1.0275,
+   "fechamento": 1.027,
+   "alta": 1.0281,
+   "baixa": 1.0263
+  },
+  {
+   "from": 1796751000,
+   "open": 1.027,
+   "close": 1.0263,
+   "high": 1.0272,
+   "low": 1.0251,
+   "abertura": 1.027,
+   "fechamento": 1.0263,
+   "alta": 1.0272,
+   "baixa": 1.0251
+  },
+  {
+   "from": 1796751060,
+   "open": 1.0263,
+   "close": 1.0265,
+   "high": 1.027,
+   "low": 1.0251,
+   "abertura": 1.0263,
+   "fechamento": 1.0265,
+   "alta": 1.027,
+   "baixa": 1.0251
+  },
+  {
+   "from": 1796751120,
+   "open": 1.0265,
+   "close": 1.0231,
+   "high": 1.0265,
+   "low": 1.023,
+   "abertura": 1.0265,
+   "fechamento": 1.0231,
+   "alta": 1.0265,
+   "baixa": 1.023
+  },
+  {
+   "from": 1796751180,
+   "open": 1.0231,
+   "close": 1.0221,
+   "high": 1.024,
+   "low": 1.0211,
+   "abertura": 1.0231,
+   "fechamento": 1.0221,
+   "alta": 1.024,
+   "baixa": 1.0211
+  },
+  {
+   "from": 1796751240,
+   "open": 1.0221,
+   "close": 1.0202,
+   "high": 1.0223,
+   "low": 1.02,
+   "abertura": 1.0221,
+   "fechamento": 1.0202,
+   "alta": 1.0223,
+   "baixa": 1.02
+  },
+  {
+   "from": 1796751300,
+   "open": 1.0201,
+   "close": 1.0218,
+   "high": 1.0219,
+   "low": 1.0196,
+   "abertura": 1.0201,
+   "fechamento": 1.0218,
+   "alta": 1.0219,
+   "baixa": 1.0196
+  },
+  {
+   "from": 1796751360,
+   "open": 1.0219,
+   "close": 1.0219,
+   "high": 1.0219,
+   "low": 1.0219,
+   "abertura": 1.0219,
+   "fechamento": 1.0219,
+   "alta": 1.0219,
+   "baixa": 1.0219
+  }
+ ],
+ "percentuais": {
+  "verdes": 4,
+  "vermelhas": 11,
+  "cinzas": 0,
+  "percentual_verdes": 26.666666666666668,
+  "percentual_vermelhas": 73.33333333333333,
+  "percentual_cinzas": 0.0,
+  "total_velas": 15
+ },
+ "indicadores": {
+  "rsi": 25.54,
+  "adx": 78.54,
+  "plus_di": 8.79,
+  "minus_di": 48.24,
+  "adx_trend_strength": "forte",
+  "adx_direction": "baixa",
+  "confirmacao_rsi": false,
+  "confirmacao_adx": true
+ },
+ "timeframe": "M1",
+ "broker": "quotex",
+ "chart_path": "chart_ATOUSD_otc_1796751381.png",
+ "signal_id": 35244,
+ "preco_entrada": 1.0218,
+ "horario_entrada": "14:37",
+ "proxima_vela": {
+  "horario": "14:37",
+  "timestamp": 1796751420.0,
+  "segundos_restantes": 38,
+  "data_formatada": "08/12/2026 14:37"
+ },
+ "broker_url": "https://broker-qx.pro/?lid=2102767",
+ "ativo_display": "Cosmos (OTC)"
+}

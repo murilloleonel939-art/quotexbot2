@@ -1,0 +1,307 @@
+"""Tests del escáner: emisión, rechazos, gráfico y resolución de resultados.
+
+Usan un `FakeMarket` (sin red ni navegador) que devuelve payloads con la misma
+forma que `chart_notification/get` de Quotex.
+"""
+
+from __future__ import annotations
+
+import copy
+import time
+
+import pytest
+
+from app.store import Store
+from engine import scanner as scanner_mod
+from engine.config import Config, DEFAULTS
+from engine.scanner import Scanner
+
+
+BASE_TS = 1_796_000_000 - (1_796_000_000 % 60)
+
+
+def make_candle(from_: int, open_: float, close: float) -> dict:
+    return {
+        "from": from_,
+        "open": open_,
+        "close": close,
+        "high": max(open_, close) + 0.1,
+        "low": min(open_, close) - 0.1,
+        "volume": 1.0,
+        "to": from_ + 59,
+    }
+
+
+def pattern(green: int, red: int, gray: int = 0):
+    """15 velas cerradas + 1 en formación con el patrón de colores pedido."""
+    candles = []
+    price = 100.0
+    for i in range(green + red + gray + 1):
+        open_ = price
+        if i < green:
+            close = open_ + 0.5
+        elif i < green + red:
+            close = open_ - 0.5
+        else:
+            close = open_
+        candles.append(make_candle(BASE_TS + i * 60, open_, close))
+        price = close
+    return candles
+
+
+def payload_from(candles: list[dict], pad: int = 12) -> dict:
+    """Payload tipo Quotex: `candles` (más nueva primero) + ticks de los últimos minutos."""
+    older = []
+    first = candles[0]
+    price = first["open"]
+    for i in range(pad, 0, -1):
+        older.append(make_candle(first["from"] - i * 60, price, price))
+    all_candles = older + candles
+
+    rows = []
+    for candle in reversed(all_candles):
+        rows.append(
+            [
+                candle["from"],
+                candle["open"],
+                candle["close"],
+                candle["high"],
+                candle["low"],
+                candle["volume"],
+                candle["to"],
+            ]
+        )
+
+    history = []
+    for candle in candles[-11:]:
+        for offset, price_point in ((1, candle["open"]), (20, candle["high"]), (40, candle["low"]), (59, candle["close"])):
+            history.append([candle["from"] + offset, price_point, 0])
+    return {"asset": "TEST_otc", "period": 60, "candles": rows, "history": history}
+
+
+INSTRUMENT_ROW = [1, "TEST_otc", "TEST (OTC)", "currency", 3, 80, 60, 30, 3, 1, 0, 0, [], 0]
+OTHER_ROW = [2, "SLOW_otc", "SLOW (OTC)", "currency", 3, 78, 60, 30, 3, 1, 0, 0, [], 0]
+
+
+class FakeMarket:
+    def __init__(self, payloads: dict[str, dict], instruments=None):
+        self.payloads = payloads
+        self._instruments = [INSTRUMENT_ROW] if instruments is None else instruments
+        self.chart_calls: list[str] = []
+        self.fail_assets: set[str] = set()
+
+    def instruments(self):
+        return self._instruments
+
+    def chart(self, asset: str, period: int = 60):
+        self.chart_calls.append(asset)
+        if asset in self.fail_assets:
+            raise RuntimeError(f"bridge caído para {asset}")
+        return copy.deepcopy(self.payloads[asset])
+
+
+def make_scanner(tmp_path, payloads, *, clock_time=None, instruments=None, overrides=None):
+    data = copy.deepcopy(DEFAULTS)
+    data["app"]["charts_dir"] = str(tmp_path / "charts")
+    data["app"]["data_dir"] = str(tmp_path / "data")
+    data["engine"]["max_assets"] = 10
+    for section, values in (overrides or {}).items():
+        data[section].update(values)
+    cfg = Config(data=data)
+    cfg.charts_dir.mkdir(parents=True, exist_ok=True)
+    store = Store(tmp_path / "data" / "test.db")
+    market = FakeMarket(payloads, instruments)
+    now = [clock_time if clock_time is not None else float(BASE_TS + 15 * 60 + 5)]
+    events: list[tuple[str, dict]] = []
+    scanner = Scanner(
+        cfg,
+        store,
+        market,
+        on_event=lambda kind, payload: events.append((kind, payload)),
+        clock=lambda: now[0],
+    )
+    return scanner, store, market, events, now
+
+
+def test_cycle_emits_signal_with_chart(tmp_path):
+    candles = pattern(11, 4)
+    payloads = {"TEST_otc": payload_from(candles)}
+    scanner, store, market, events, now = make_scanner(tmp_path, payloads)
+
+    result = scanner.cycle()
+
+    assert result.emitted is True
+    assert result.scanned == 1
+    signal = result.signal
+    assert signal["asset"] == "TEST_otc"
+    assert signal["direction"] == "CALL"
+    assert signal["base"] == pytest.approx(73.33, abs=0.01)
+    assert signal["confirmacion"] == pytest.approx(78.33, abs=0.01)
+    assert signal["status"] == "pending"
+    assert signal["mode"] == "paper"
+    assert signal["amount"] == 1.0
+
+    # Fila en SQLite y PNG en disco
+    row = store.get_signal(signal["id"])
+    assert row is not None and row["status"] == "pending"
+    chart_path = tmp_path / "charts" / signal["chart_path"]
+    assert chart_path.is_file()
+    assert chart_path.stat().st_size > 1000
+    assert chart_path.name.startswith("chart_TEST_otc_")
+
+    kinds = [kind for kind, _ in events]
+    assert "signal" in kinds
+    assert "progress" in kinds
+
+
+def test_cycle_picks_highest_base(tmp_path):
+    strong = pattern(13, 2)   # 86.67
+    weak = pattern(10, 5)     # 66.67
+    payloads = {"TEST_otc": payload_from(weak), "SLOW_otc": payload_from(strong)}
+    scanner, store, market, _, _ = make_scanner(
+        tmp_path, payloads, instruments=[INSTRUMENT_ROW, OTHER_ROW]
+    )
+    result = scanner.cycle()
+    assert result.emitted is True
+    assert result.signal["asset"] == "SLOW_otc"
+    assert result.signal["base"] == pytest.approx(86.67, abs=0.01)
+    assert result.scanned == 2
+
+
+def test_cycle_without_candidates_does_not_emit(tmp_path):
+    payloads = {"TEST_otc": payload_from(pattern(9, 6))}  # 60 % < 66.67
+    scanner, store, _, _, _ = make_scanner(tmp_path, payloads)
+    result = scanner.cycle()
+    assert result.emitted is False
+    assert result.reason == "sin_candidato"
+    assert store.list_signals() == []
+
+
+def test_cycle_skips_broken_asset(tmp_path):
+    payloads = {"TEST_otc": payload_from(pattern(12, 3)), "SLOW_otc": payload_from(pattern(12, 3))}
+    scanner, store, market, events, _ = make_scanner(
+        tmp_path, payloads, instruments=[INSTRUMENT_ROW, OTHER_ROW]
+    )
+    market.fail_assets.add("TEST_otc")
+    result = scanner.cycle()
+    assert result.emitted is True
+    assert result.signal["asset"] == "SLOW_otc"
+    assert any(kind == "asset_error" for kind, _ in events)
+
+
+def test_cycle_respects_risk_limits(tmp_path):
+    payloads = {"TEST_otc": payload_from(pattern(12, 3))}
+    scanner, store, _, _, _ = make_scanner(
+        tmp_path, payloads, overrides={"risk": {"max_ops_per_day": 1}}
+    )
+    store.add_signal({"asset": "X_otc", "direction": "CALL", "base": 70, "confirmacion": 75, "created_at": time.time()})
+    result = scanner.cycle()
+    assert result.emitted is False
+    assert result.reason == "limite_operaciones_dia"
+
+
+def test_cycle_without_assets(tmp_path):
+    scanner, _, _, _, _ = make_scanner(tmp_path, {}, instruments=[])
+    result = scanner.cycle()
+    assert result.emitted is False
+    assert result.reason == "sin_activos"
+
+
+def test_martingale_increases_amount_after_loss(tmp_path):
+    payloads = {"TEST_otc": payload_from(pattern(12, 3))}
+    scanner, store, _, _, _ = make_scanner(
+        tmp_path,
+        payloads,
+        overrides={"risk": {"martingale": True, "martingale_levels": 2, "entry_amount": 1.0}},
+    )
+    signal_id = store.add_signal(
+        {
+            "asset": "X_otc",
+            "direction": "CALL",
+            "base": 70,
+            "confirmacion": 75,
+            "created_at": time.time(),
+            "amount": 1.0,
+        }
+    )
+    store.resolve_signal(signal_id, "LOSS", 1.0)
+    result = scanner.cycle()
+    assert result.emitted is True
+    assert result.signal["level"] == 1
+    assert result.signal["amount"] == 2.0
+
+
+@pytest.mark.parametrize(
+    "direction,entry,close,expected",
+    [
+        ("CALL", 1.0, 1.1, "WIN"),
+        ("CALL", 1.0, 0.9, "LOSS"),
+        ("PUT", 1.0, 0.9, "WIN"),
+        ("PUT", 1.0, 1.1, "LOSS"),
+        ("CALL", 1.0, 1.0, "DOJI"),
+        ("CALL", None, 1.0, "UNKNOWN"),
+    ],
+)
+def test_outcome(direction, entry, close, expected):
+    assert Scanner.outcome(direction, entry, close) == expected
+
+
+def test_resolve_pending_win(tmp_path):
+    candles = pattern(12, 3)
+    payload = payload_from(candles)
+    scanner, store, market, events, now = make_scanner(tmp_path, {"TEST_otc": payload})
+    result = scanner.cycle()
+    signal = result.signal
+    assert signal["status"] == "pending"
+
+    # Cerramos la vela de entrada: sube (CALL -> WIN).
+    entry_ts = int(signal["entry_ts"])
+    entry_candle = make_candle(entry_ts, signal["entry_price"], signal["entry_price"] + 0.4)
+    new_payload = payload_from(candles + [entry_candle])
+    market.payloads["TEST_otc"] = new_payload
+    now[0] = entry_ts + 90
+
+    resolved = scanner.resolve_pending()
+    assert len(resolved) == 1
+    assert resolved[0]["outcome"] == "WIN"
+    row = store.get_signal(signal["id"])
+    assert row["status"] == "resolved"
+    assert row["outcome"] == "WIN"
+    assert row["exit_price"] == pytest.approx(signal["entry_price"] + 0.4)
+    assert any(kind == "outcome" for kind, _ in events)
+
+
+def test_resolve_pending_waits_for_candle_close(tmp_path):
+    payloads = {"TEST_otc": payload_from(pattern(12, 3))}
+    scanner, store, market, _, now = make_scanner(tmp_path, payloads)
+    result = scanner.cycle()
+    now[0] = result.signal["entry_ts"] + 10  # aún no cerró
+    assert scanner.resolve_pending() == []
+    assert store.get_signal(result.signal["id"])["status"] == "pending"
+
+
+def test_emit_without_renderer_keeps_signal(tmp_path):
+    payloads = {"TEST_otc": payload_from(pattern(12, 3))}
+
+    def broken_renderer(*args, **kwargs):
+        raise RuntimeError("PIL explotó")
+
+    data = copy.deepcopy(DEFAULTS)
+    data["app"]["charts_dir"] = str(tmp_path / "charts")
+    data["app"]["data_dir"] = str(tmp_path / "data")
+    cfg = Config(data=data)
+    cfg.charts_dir.mkdir(parents=True, exist_ok=True)
+    store = Store(tmp_path / "data" / "test.db")
+    events = []
+    scanner = Scanner(
+        cfg,
+        store,
+        FakeMarket(payloads),
+        on_event=lambda kind, payload: events.append((kind, payload)),
+        clock=lambda: float(BASE_TS + 15 * 60 + 5),
+        renderer=broken_renderer,
+    )
+    result = scanner.cycle()
+    assert result.emitted is True
+    assert result.signal["chart_path"] == ""
+    assert any(kind == "chart_error" for kind, _ in events)

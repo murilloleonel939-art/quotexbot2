@@ -1,0 +1,280 @@
+'use strict';
+
+/**
+ * Login headful en Quotex y extracción del SSID.
+ *
+ * Reglas que costó descubrir (qx/QX_ACCESO.md §2-3) y que este script respeta:
+ *
+ *  - Chromium **headful** bajo Xvfb. Headless muere en el desafío de Cloudflare.
+ *  - Proxy con `page.authenticate()` (no credenciales inline en --proxy-server).
+ *  - `--disable-blink-features=AutomationControlled`.
+ *  - Perfil **nuevo** por corrida: reutilizarlo rompe el proxy con
+ *    ERR_INVALID_AUTH_CREDENTIALS.
+ *  - Rellenar con teclado real (`page.type`) y pulsar Enter. `form.submit()` y
+ *    setear `.value` por JS no funcionan (Vue no registra el cambio).
+ *  - El SSID sale del frame saliente `42["authorization",{"session":...}]` que
+ *    emite la propia web al conectar su WebSocket autenticado.
+ *
+ * Uso:
+ *   node login.js --json '{"email":"...","password":"...","out":"data/ssid.json"}'
+ *
+ * Salida: escribe `{"ssid": "...", "ts": ...}` en `out` y lo imprime en stdout.
+ * Nunca imprime ni registra la contraseña.
+ */
+
+const fs = require('fs');
+const path = require('path');
+const { load, chromiumPath, parseArgs, sleep } = require('./lib/deps');
+
+const SIGN_IN_URL = process.env.QB_SIGNIN_URL || 'https://qxbroker.com/en/sign-in';
+const CHALLENGE = /just a moment|verification|attention required|checking your browser/i;
+const UA =
+  'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
+
+function log(message) {
+  console.log(`[login] ${message}`);
+}
+
+async function waitForChallenge(page, timeoutMs) {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    let title = '';
+    try {
+      title = await page.title();
+    } catch (error) {
+      title = '';
+    }
+    if (title && !CHALLENGE.test(title)) return title;
+    await sleep(1500);
+  }
+  return null;
+}
+
+function extractSession(text) {
+  if (typeof text !== 'string' || text.indexOf('authorization') === -1) return null;
+  const match = text.match(/"session"\s*:\s*"([^"]+)"/);
+  return match ? match[1] : null;
+}
+
+async function main() {
+  const args = parseArgs(process.argv);
+  const email = args.email || process.env.QB_EMAIL;
+  const password = args.password || process.env.QB_PASSWORD;
+  const outPath = args.out || path.join(process.cwd(), 'data', 'ssid.json');
+  const proxy = args.proxy || process.env.QB_PROXY || '';
+  const proxyUser = args.proxyUser || process.env.QB_PROXY_USER || '';
+  const proxyPass = args.proxyPass || process.env.QB_PROXY_PASS || '';
+  const isDemo = Number(args.isDemo || process.env.QB_IS_DEMO || 0);
+  const profileRoot = args.profileRoot || path.join(path.dirname(outPath), 'profiles');
+
+  if (!email || !password) {
+    console.error('faltan email/password del broker');
+    process.exit(1);
+  }
+
+  const puppeteer = load('puppeteer-core');
+  fs.mkdirSync(profileRoot, { recursive: true });
+  const userDataDir = path.join(profileRoot, `login-${Date.now()}`);
+  const launchArgs = [
+    '--no-sandbox',
+    '--disable-dev-shm-usage',
+    '--disable-blink-features=AutomationControlled',
+    '--lang=en-US',
+    '--disable-features=IsolateOrigins,site-per-process'
+  ];
+  if (proxy) launchArgs.push(`--proxy-server=${proxy}`);
+
+  let browser = null;
+  let ssid = null;
+  try {
+    browser = await puppeteer.launch({
+      executablePath: chromiumPath(),
+      headless: false,
+      userDataDir,
+      args: launchArgs,
+      defaultViewport: null
+    });
+    const pages = await browser.pages();
+    const page = pages[0] || (await browser.newPage());
+    if (proxy && proxyUser) {
+      await page.authenticate({ username: proxyUser, password: proxyPass });
+    }
+    await page.setUserAgent(UA);
+    await page.evaluateOnNewDocument(() => {
+      Object.defineProperty(navigator, 'webdriver', { get: () => undefined });
+      // Envolvemos el WebSocket de la página para registrar los frames SALIENTES.
+      // El SSID viaja en `42["authorization",{"session":...}]`, que emite la
+      // propia web. Ni `page.on('websocket')` ni `Network.webSocketFrameSent`
+      // (CDP) entregaron ese frame de forma fiable aquí, así que lo capturamos
+      // en el contexto de la página.
+      window.__qxSent = [];
+      const NativeWebSocket = window.WebSocket;
+      if (NativeWebSocket && !NativeWebSocket.__qxWrapped) {
+        const Wrapped = function (url, protocols) {
+          const socket = protocols === undefined ? new NativeWebSocket(url) : new NativeWebSocket(url, protocols);
+          try {
+            const nativeSend = socket.send.bind(socket);
+            socket.send = function (data) {
+              try {
+                if (typeof data === 'string' && window.__qxSent.length < 200) {
+                  window.__qxSent.push(data.slice(0, 4000));
+                }
+              } catch (error) {
+                /* nunca romper la app por el espía */
+              }
+              return nativeSend(data);
+            };
+          } catch (error) {
+            /* socket ya creado */
+          }
+          return socket;
+        };
+        Wrapped.prototype = NativeWebSocket.prototype;
+        ['CONNECTING', 'OPEN', 'CLOSING', 'CLOSED'].forEach((key) => {
+          Object.defineProperty(Wrapped, key, { value: NativeWebSocket[key] });
+        });
+        Wrapped.__qxWrapped = true;
+        window.WebSocket = Wrapped;
+      }
+    });
+    // El SSID sale del frame `42["authorization",{"session":...}]` que emite la
+    // propia web. En esta versión de Chromium/Puppeteer el evento
+    // `page.on('websocket')` no siempre expone los frames del socket de la app,
+    // así que usamos CDP (`Network.webSocketFrameSent`), que es lo que funcionó
+    // en la captura original (qx/qxfull.js) — con fallback al evento de página.
+    const capture = (payload) => {
+      const found = extractSession(String(payload || ''));
+      if (found && !ssid) {
+        ssid = found;
+        log(`SSID capturado del WebSocket (len=${found.length})`);
+      }
+    };
+    try {
+      const cdp = await page.createCDPSession();
+      await cdp.send('Network.enable');
+      cdp.on('Network.webSocketFrameSent', (event) => capture(event.response && event.response.payloadData));
+    } catch (error) {
+      log(`CDP no disponible (${error.message || error}); usando eventos de página`);
+    }
+    page.on('websocket', (ws) => {
+      ws.on('framesent', (frame) => capture(frame.payload));
+    });
+
+    log(`navegando a ${SIGN_IN_URL}`);
+    await page.goto(SIGN_IN_URL, { waitUntil: 'domcontentloaded', timeout: 90000 });
+
+    const title = await waitForChallenge(page, 90000);
+    if (!title) {
+      log(`Cloudflare no cedió; título actual: ${await page.title()}`);
+      process.exit(4);
+    }
+    log(`página lista: "${title}"`);
+
+    const emailSelector = 'form[action*="sign-in"] input[name=email]';
+    const passwordSelector = 'form[action*="sign-in"] input[name=password]';
+    await page.waitForSelector(emailSelector, { timeout: 45000 });
+    await page.click(emailSelector);
+    await page.type(emailSelector, email, { delay: 35 });
+    await page.click(passwordSelector);
+    await page.type(passwordSelector, password, { delay: 35 });
+    await sleep(400);
+    await page.keyboard.press('Enter');
+    log('credenciales enviadas; esperando sesión…');
+
+    // Esperamos el SSID (lo más fiable) o la navegación a /trade.
+    const deadline = Date.now() + 120000;
+    let reportedUrl = '';
+    let challengeSince = null;
+    let reloads = 0;
+    while (Date.now() < deadline && !ssid) {
+      await sleep(1000);
+      let url = '';
+      try {
+        url = page.url();
+      } catch (error) {
+        url = '';
+      }
+      if (url && url !== reportedUrl && !/sign-in/.test(url)) {
+        reportedUrl = url;
+        log(`navegación: ${url}`);
+      }
+      // Frames salientes capturados por el espía instalado en la página.
+      try {
+        const sent = await page.evaluate(() => (window.__qxSent || []).slice(-40));
+        for (const frame of sent || []) capture(frame);
+        if (ssid) break;
+      } catch (error) {
+        /* página navegando */
+      }
+      // Cloudflare puede volver a desafiar la navegación a /trade.
+      try {
+        const current = await page.title();
+        if (CHALLENGE.test(current)) {
+          if (challengeSince === null) {
+            challengeSince = Date.now();
+            log('Cloudflare volvió a desafiar /trade; esperando (sin automatizar)');
+          } else if (Date.now() - challengeSince > 25000 && reloads < 3) {
+            // Reintentar la navegación es lo que funcionó en la captura original;
+            // no se resuelve el desafío, sólo se vuelve a pedir la página.
+            reloads += 1;
+            challengeSince = null;
+            log(`recargando /trade para reintentar (${reloads}/3)`);
+            await page.reload({ waitUntil: 'domcontentloaded', timeout: 60000 }).catch(() => {});
+          }
+        } else {
+          challengeSince = null;
+        }
+      } catch (error) {
+        /* página en transición */
+      }
+    }
+
+    if (!ssid) {
+      // Último recurso: pedirlo a localStorage / sessionStorage.
+      try {
+        ssid = await page.evaluate(() => {
+          const keys = ['session', 'ssid', 'qx_session', 'token'];
+          for (const storage of [window.localStorage, window.sessionStorage]) {
+            for (const key of keys) {
+              const value = storage.getItem(key);
+              if (value && value.length > 20) return value;
+            }
+          }
+          return null;
+        });
+      } catch (error) {
+        ssid = null;
+      }
+    }
+
+    if (!ssid) {
+      let finalUrl = '';
+      try {
+        finalUrl = page.url();
+      } catch (error) {
+        finalUrl = '(desconocida)';
+      }
+      console.error(`no se pudo extraer el SSID (url final: ${finalUrl})`);
+      await page.screenshot({ path: path.join(path.dirname(outPath), 'login-failed.png') }).catch(() => {});
+      process.exit(3);
+    }
+
+    fs.mkdirSync(path.dirname(outPath), { recursive: true });
+    const payload = { ssid, ts: Date.now() / 1000, is_demo: isDemo, profile: userDataDir };
+    fs.writeFileSync(outPath, JSON.stringify(payload), { mode: 0o600 });
+    console.log(JSON.stringify({ ok: true, ssid_len: ssid.length, out: outPath }));
+    await sleep(500);
+  } catch (error) {
+    console.error(`login falló: ${error && error.message ? error.message : error}`);
+    process.exitCode = 1;
+  } finally {
+    if (browser) {
+      await browser.close().catch(() => {});
+    }
+  }
+}
+
+main().catch((error) => {
+  console.error(`login error fatal: ${error && error.message ? error.message : error}`);
+  process.exit(1);
+});

@@ -1,0 +1,12 @@
+{
+  "name": "quotexbot-bridge",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Bridge Node de quotexbot: login headful (Cloudflare) + WS de datos de Quotex expuesto en localhost",
+  "main": "stream.js",
+  "engines": {
+    "node": ">=20"
+  },
+  "dependencies": {},
+  "comment": "No se instala nada: puppeteer-core y ws se resuelven desde la instalación global de Node (ver bridge/lib/deps.js y README)."
+}
