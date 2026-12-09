@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import threading
 import json
 import os
 import time
@@ -214,10 +215,15 @@ def create_app(
         store.save_ssid(ssid)
         store.log_event("ssid_manual", {"len": len(ssid)})
         if service.supervisor is not None:
-            # Reinicia SIN forzar login: el stream debe arrancar con el SSID nuevo.
-            with contextlib.suppress(Exception):
-                service.supervisor.stop()
-                service.supervisor.ensure()
+            # El reinicio puede tardar decenas de segundos: se hace en segundo
+            # plano para no bloquear la respuesta HTTP.
+            def _restart() -> None:
+                # Sin forzar login: el stream arranca con el SSID nuevo.
+                with contextlib.suppress(Exception):
+                    service.supervisor.stop()
+                    service.supervisor.ensure()
+
+            threading.Thread(target=_restart, daemon=True).start()
         return {"ok": True, "note": "sesión guardada; el bridge la reutilizará"}
 
     @app.get("/api/bridge-log")
