@@ -602,8 +602,8 @@ async function main() {
   } catch (error) {
     log('no se pudo leer la IP de salida');
   }
-  await page.goto('https://quotex.com/en/', { waitUntil: 'domcontentloaded', timeout: 90000 });
-  const title = await waitForChallenge(page, 90000);
+  await page.goto('https://quotex.com/en/', { waitUntil: 'domcontentloaded', timeout: 120000 });
+  const title = await waitForChallenge(page, 180000);
   if (!title) {
     log('Cloudflare no cedió: no se abre el WS');
     shutdown(EXIT_BROWSER_FAILED, 'cloudflare');

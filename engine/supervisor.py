@@ -223,7 +223,7 @@ class BridgeSupervisor:
         raise SupervisorError(f"el bridge no quedó listo en {timeout:.0f}s")
 
     # --- API --------------------------------------------------------------
-    def ensure(self, attempts: int = 3) -> BridgeClient:
+    def ensure(self, attempts: int = 6) -> BridgeClient:
         """Garantiza un bridge autorizado, rehaciendo login si hace falta."""
         ssid = self.store.get_ssid()
         last_error: Exception | None = None

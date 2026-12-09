@@ -162,9 +162,9 @@ async function main() {
     });
 
     log(`navegando a ${SIGN_IN_URL}`);
-    await page.goto(SIGN_IN_URL, { waitUntil: 'domcontentloaded', timeout: 90000 });
+    await page.goto(SIGN_IN_URL, { waitUntil: 'domcontentloaded', timeout: 120000 });
 
-    const title = await waitForChallenge(page, 90000);
+    const title = await waitForChallenge(page, 180000);
     if (!title) {
       log(`Cloudflare no cedió; título actual: ${await page.title()}`);
       process.exit(4);
