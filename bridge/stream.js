@@ -613,7 +613,13 @@ async function main() {
 
   await page.evaluate(PAGE_BOOTSTRAP, { ssid: SSID, isDemo: IS_DEMO, url: WS_URL });
 
-  server = new WebSocketServer({ host: HOST, port: PORT });
+  server = new WebSocketServer({
+    host: HOST,
+    port: PORT,
+    // El motor Python puede tardar en contestar si está calculando; sin esto,
+    // `ws` cierra la conexión local por falta de pong.
+    perMessageDeflate: false
+  });
   server.on('connection', (socket) => {
     log('cliente local conectado');
     socket.on('message', (raw) => {

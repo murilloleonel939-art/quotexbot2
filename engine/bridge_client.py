@@ -61,8 +61,16 @@ class BridgeClient:
             try:
                 # `legacy=True`: se usa fuera de un `with` (conexión persistente
                 # durante todo el ciclo del motor).
+                # `ping_interval=None`: el keepalive automático cortaba la
+                # conexión con "1011 keepalive ping timeout" cuando el bridge
+                # estaba ocupado y tardaba >20 s en contestar. La salud se
+                # comprueba con `ping()` antes de cada uso.
                 self._ws = ws_connect(
-                    self.url, open_timeout=10, max_size=64 * 1024 * 1024, legacy=True
+                    self.url,
+                    open_timeout=10,
+                    max_size=64 * 1024 * 1024,
+                    legacy=True,
+                    ping_interval=None,
                 )
                 self._log(f"bridge: conectado a {self.url}")
                 return self
