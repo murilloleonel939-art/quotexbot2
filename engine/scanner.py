@@ -285,6 +285,15 @@ class Scanner:
                 continue
             series = candles_mod.parse_server_candles(payload.get("candles") or [])
             history = payload.get("history") or []
+            # Ticks en vivo del bridge (~1 s de retraso): permiten cerrar la
+            # operación al instante en vez de esperar 3-5 min a que el servidor
+            # publique la vela.
+            try:
+                live = self.market.ticks(signal["asset"])
+            except Exception:  # noqa: BLE001
+                live = []
+            if live:
+                history = list(live) + list(history)
             ticks = candles_mod.rebuild_from_ticks(history)
             last_tick_ts = max(
                 (float(t[0]) for t in history if isinstance(t, (list, tuple)) and t),
@@ -303,29 +312,29 @@ class Scanner:
                 ),
                 default=0.0,
             )
-            # Para resolver, la vela ya está CERRADA y el cierre autoritativo es el
-            # del servidor. El `history` de ticks puede venir truncado y su último
-            # tick no coincide con el cierre real: si se le deja pisar al servidor
-            # se inventan DOJI y se invierten resultados (medido: 11% de las velas
-            # diferían). Por eso aquí el servidor tiene prioridad y los ticks sólo
-            # sirven de respaldo cuando el servidor no tiene esa vela.
             server_by_from: dict[int, dict] = {c["from"]: c for c in series}
-            # Quotex publica las velas cerradas con varios minutos de retraso
-            # (medido: hasta 4 velas por detrás del presente). Si se espera a
-            # `candles`, la señal queda "pendiente" 4-5 minutos.
-            #
-            # Los ticks de la misma respuesta sí son actuales, pero sólo son
-            # fiables si YA cubren el minuto completo: dentro del minuto su
-            # último tick no es el cierre y luego el resultado cambia. Por eso se
-            # usan únicamente cuando hay ticks posteriores al cierre de la vela.
-            candle = server_by_from.get(int(entry_ts))
-            ticks_cover = (
+            # Dos fuentes posibles y NO se mezclan:
+            #  - ticks en vivo: ~1 s de retraso, pero sólo valen si el minuto
+            #    está completo (último tick a menos de 6 s del cierre).
+            #  - velas del servidor: autoritativas, pero llegan 3-5 min tarde.
+            # Se elige una para la entrada Y el cierre; antes se cogía el cierre
+            # de una y la apertura de otra y el resultado se invertía.
+            ticks_ready = (
                 last_tick_ts > float(entry_ts) + period
                 and last_in_candle >= float(entry_ts) + period - 6
             )
-            if candle is None and ticks_cover:
+            candle = None
+            prev = None
+            source = ""
+            if ticks_ready:
                 candle = ticks.get(int(entry_ts))
-            if candle is None:
+                prev = ticks.get(int(entry_ts) - period)
+                source = "ticks"
+            if candle is None or prev is None:
+                candle = server_by_from.get(int(entry_ts))
+                prev = server_by_from.get(int(entry_ts) - period)
+                source = "server"
+            if candle is None or prev is None:
                 if now > float(entry_ts) + give_up:
                     self.store.log_event(
                         "resolve_missing", {"id": signal["id"], "entry_ts": int(entry_ts)}
@@ -334,27 +343,7 @@ class Scanner:
                         int(signal["id"]), "vela de expiración no disponible", now
                     )
                 continue
-            # Precio de entrada de referencia, de la MISMA fuente que el cierre,
-            # para que la comparación no mezcle un close de ticks con uno de servidor.
-            entry_ref = signal.get("entry_price")
-            prev = server_by_from.get(int(entry_ts) - period)
-            if prev is None and ticks_cover:
-                prev = ticks.get(int(entry_ts) - period)
-            if prev is not None and prev.get("close") is not None:
-                entry_ref = prev["close"]
-            if (
-                signal.get("entry_price") is not None
-                and entry_ref is not None
-                and abs(float(entry_ref) - float(signal["entry_price"])) > 0
-            ):
-                self.store.log_event(
-                    "entry_price_corrected",
-                    {
-                        "id": signal["id"],
-                        "stored": signal["entry_price"],
-                        "server": entry_ref,
-                    },
-                )
+            entry_ref = prev["close"]
             result = self.outcome(signal["direction"], entry_ref, candle["close"])
             self.store.resolve_signal(
                 int(signal["id"]), result, candle["close"], now, entry_price=entry_ref

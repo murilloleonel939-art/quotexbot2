@@ -64,6 +64,12 @@ let instruments = null;
 let instrumentsWaiters = [];
 const pendingCharts = new Map(); // asset -> {id, resolve, reject, timer}
 const seenFrames = { text: 0, bin: 0, ticks: 0 };
+// Buffer de ticks en vivo por activo. Los ticks llegan en tiempo real (~1 s),
+// mientras que las velas del servidor van 3-5 min por detrás: sin esto, cerrar
+// una operación obliga a esperar minutos.
+const liveTicks = new Map(); // asset -> [[ts, price], ...]
+const TICK_WINDOW_S = 900;
+const TICK_MAX = 20000;
 
 function log(message) {
   console.log(`[stream] ${message}`);
@@ -149,12 +155,50 @@ function looksLikeInstruments(payload) {
   );
 }
 
+function isTickRow(row) {
+  return (
+    Array.isArray(row) &&
+    row.length >= 3 &&
+    typeof row[0] === 'string' &&
+    typeof row[1] === 'number' &&
+    typeof row[2] === 'number'
+  );
+}
+
+function rememberTicks(asset, rows) {
+  if (!asset || !Array.isArray(rows) || !rows.length) return;
+  let buffer = liveTicks.get(asset);
+  if (!buffer) {
+    buffer = [];
+    liveTicks.set(asset, buffer);
+  }
+  let added = 0;
+  for (const row of rows) {
+    if (!Array.isArray(row) || row.length < 2) continue;
+    const ts = typeof row[0] === 'number' ? row[0] : row[1];
+    const price = typeof row[1] === 'number' ? row[1] : row[2];
+    if (typeof ts !== 'number' || typeof price !== 'number') continue;
+    buffer.push([ts, price]);
+    added += 1;
+  }
+  if (!added) return;
+  seenFrames.ticks += added;
+  const cutoff = Date.now() / 1000 - TICK_WINDOW_S;
+  while (buffer.length && buffer[0][0] < cutoff) buffer.shift();
+  if (buffer.length > TICK_MAX) buffer.splice(0, buffer.length - TICK_MAX);
+}
+
 function handleBinaryFrame(body) {
   seenFrames.bin += 1;
   let payload = null;
   try {
     payload = JSON.parse(body);
   } catch (error) {
+    return;
+  }
+  if (Array.isArray(payload) && payload.length && isTickRow(payload[0])) {
+    rememberTicks(payload[0][0], payload);
+    sendToClients({ event: 'ticks', asset: payload[0][0], count: payload.length });
     return;
   }
   if (looksLikeInstruments(payload)) {
@@ -170,6 +214,7 @@ function handleBinaryFrame(body) {
   }
   if (payload && typeof payload === 'object' && !Array.isArray(payload) && Array.isArray(payload.candles)) {
     const asset = payload.asset;
+    if (Array.isArray(payload.history)) rememberTicks(asset, payload.history);
     const entry = pendingCharts.get(asset);
     if (entry) {
       clearTimeout(entry.timer);
@@ -340,6 +385,12 @@ async function handleCommand(socket, raw) {
         results.push(await subscribe(asset, command.period));
       }
       reply({ event: 'subscribed', assets, results });
+      return;
+    }
+    case 'ticks': {
+      const asset = String(command.asset || '');
+      const buffer = liveTicks.get(asset) || [];
+      reply({ event: 'ticks', asset, ticks: buffer, count: buffer.length });
       return;
     }
     case 'chart': {

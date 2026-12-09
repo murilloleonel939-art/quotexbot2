@@ -138,6 +138,11 @@ class BridgeClient:
     def status(self) -> dict:
         return self.request("status", timeout=10)
 
+    def ticks(self, asset: str, timeout: float = 10) -> list:
+        """Ticks en vivo del activo (buffer del bridge, ~1 s de retraso)."""
+        message = self.request("ticks", asset=asset, timeout=timeout)
+        return message.get("ticks") or []
+
     def instruments(self, timeout: float = 30) -> list:
         message = self.request("instruments", timeout=timeout)
         data = message.get("instruments") or message.get("data") or []

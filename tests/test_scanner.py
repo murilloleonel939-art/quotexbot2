@@ -379,10 +379,9 @@ def test_resolve_entry_price_comes_from_same_source_as_close(tmp_path):
     now[0] = entry_ts + 90
 
     resolved = scanner.resolve_pending()
+    # Entrada y cierre de la MISMA fuente (servidor), sin mezclar.
     assert resolved[0]["entry_ref"] == pytest.approx(prev_server_close)
     assert resolved[0]["outcome"] == "LOSS"
-    kinds = [e.get("kind") for e in store.recent_events(limit=50)]
-    assert "entry_price_corrected" in kinds
 
 
 def test_emit_without_renderer_keeps_signal(tmp_path):
@@ -512,6 +511,7 @@ def test_resolve_falls_back_to_ticks_only_when_minute_complete(tmp_path):
     # ticks ya pasan del cierre: open 100, close 100.4 -> CALL gana.
     payload = payload_from(candles[:-1])
     payload["history"] = [
+        [entry_ts - 59, 100.0, 0],   # cierre de la vela previa (misma fuente)
         [entry_ts + 1, 100.0, 0],
         [entry_ts + 40, 100.2, 0],
         [entry_ts + 58, 100.4, 0],   # último tick del minuto (casi al cierre)

@@ -82,6 +82,14 @@ class BrokerMarket:
             self._on_event("bridge_error", {"error": str(exc), "asset": asset})
             return self.supervisor.restart_with_login().chart(asset, period=period)
 
+    def ticks(self, asset: str) -> list:
+        """Ticks en vivo del activo (buffer del bridge, ~1 s de retraso)."""
+        try:
+            return self._client().ticks(asset)
+        except BridgeError as exc:
+            self._on_event("bridge_error", {"error": str(exc), "asset": asset})
+            return []
+
 
 @dataclass
 class EngineService:
