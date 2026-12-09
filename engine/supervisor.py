@@ -199,7 +199,7 @@ class BridgeSupervisor:
         )
         self._log(f"stream: proceso node arrancado (pid {self._stream.pid}), puerto {port}")
 
-    def wait_ready(self, timeout: float = 120.0) -> BridgeClient:
+    def wait_ready(self, timeout: float = 300.0) -> BridgeClient:
         """Espera a que el bridge local esté autorizado contra Quotex."""
         port = int(self.cfg.broker.get("bridge_port") or 8899)
         deadline = time.time() + timeout
