@@ -15,7 +15,7 @@ ENV DEBIAN_FRONTEND=noninteractive \
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
         python3 python3-pip python3-venv \
-        xvfb xauth procps curl ca-certificates \
+        xvfb xauth procps curl ca-certificates unzip \
         fonts-liberation fonts-freefont-ttf \
         libnss3 libatk1.0-0 libatk-bridge2.0-0 libcups2 libdrm2 libgbm1 \
         libasound2 libpangocairo-1.0-0 libxkbcommon0 libxcomposite1 libxdamage1 libxrandr2 \
@@ -33,7 +33,8 @@ RUN npm install -g puppeteer-core@latest ws@latest
 # (medido: pasa en 0 s desde un host con ese binario) y bloquea el segundo con
 # "Just a moment..." indefinidamente.
 RUN npx --yes @puppeteer/browsers install chrome@stable --path /opt/chrome \
-    && BIN="$(find /opt/chrome -type f -name chrome -perm -u+x | head -1)" \
+    && BIN="$(find /opt/chrome -type f -name chrome | head -1)" \
+    && chmod +x "$BIN" \
     && ln -sf "$BIN" /usr/local/bin/chrome-ct \
     && "$BIN" --version
 
