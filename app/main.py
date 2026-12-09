@@ -194,6 +194,18 @@ def create_app(
     def events(limit: int = Query(50, ge=1, le=500)) -> dict:
         return {"events": store.recent_events(limit=limit)}
 
+    @app.get("/api/bridge-log")
+    def bridge_log(lines: int = Query(200, ge=1, le=2000)) -> dict:
+        """Últimas líneas del log del bridge (por qué falló el login, etc.)."""
+        path = Path(config.data_dir) / "bridge.log"
+        if not path.exists():
+            return {"exists": False, "lines": []}
+        try:
+            raw = path.read_text(encoding="utf-8", errors="replace").splitlines()
+        except OSError as exc:
+            raise HTTPException(status_code=500, detail=str(exc)) from exc
+        return {"exists": True, "total": len(raw), "lines": raw[-lines:]}
+
     @app.get("/api/instruments")
     def instruments() -> dict:
         """Universo OTC con payout y el recorte que aplica el motor."""
