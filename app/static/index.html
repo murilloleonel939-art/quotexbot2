@@ -6,7 +6,7 @@
 <meta name="theme-color" content="#0b0f14">
 <title>quotexbot · señales OTC M1</title>
 <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
-<link rel="stylesheet" href="/static/style.css?v=20261209b">
+<link rel="stylesheet" href="/static/style.css?v=20261209c">
 </head>
 <body>
 <header>
@@ -145,6 +145,15 @@
       <label class="field"><span>Activos excluidos (separados por coma)</span>
         <input type="text" id="set-excluded" placeholder="USDEGP_otc, USDBDT_otc">
       </label>
+      <label>
+        Sesión Quotex (SSID manual)
+        <span class="hint">
+          Si el servidor no pasa Cloudflare: entra a quotex.com en tu navegador,
+          abre DevTools → Network → WS, busca <code>authorization</code> y pega
+          aquí el valor de <code>session</code>. El bridge usará esa sesión.
+        </span>
+        <input type="text" id="set-ssid" placeholder="pega aquí el session">
+      </label>
       <div class="actions">
         <button type="submit" class="primary">Guardar ajustes</button>
       </div>
@@ -186,6 +195,6 @@
 </dialog>
 
 <div id="toast" class="toast"></div>
-<script src="/static/app.js?v=20261209b"></script>
+<script src="/static/app.js?v=20261209c"></script>
 </body>
 </html>

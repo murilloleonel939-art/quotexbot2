@@ -50,6 +50,10 @@ class ModeBody(BaseModel):
     confirm: str | None = None
 
 
+class SsidBody(BaseModel):
+    ssid: str
+
+
 class OutcomeBody(BaseModel):
     outcome: str
     exit_price: float | None = None
@@ -193,6 +197,28 @@ def create_app(
     @app.get("/api/events")
     def events(limit: int = Query(50, ge=1, le=500)) -> dict:
         return {"events": store.recent_events(limit=limit)}
+
+    @app.post("/api/ssid")
+    def set_ssid(body: SsidBody) -> dict:
+        """Inyecta a mano la sesión de Quotex (SSID) capturada en el navegador.
+
+        Evita depender de que Cloudflare acepte el login desde el servidor: el
+        usuario entra a Quotex en su navegador, copia el `session` del frame
+        `authorization` y lo pega aquí. El bridge reutiliza esa sesión.
+        """
+        ssid = (body.ssid or "").strip()
+        if len(ssid) < 10 or not all(c.isalnum() or c in "-_" for c in ssid):
+            raise HTTPException(
+                status_code=400, detail="SSID inválido (alfanumérico, '-' y '_')"
+            )
+        store.save_ssid(ssid)
+        store.log_event("ssid_manual", {"len": len(ssid)})
+        if service.supervisor is not None:
+            # Reinicia SIN forzar login: el stream debe arrancar con el SSID nuevo.
+            with contextlib.suppress(Exception):
+                service.supervisor.stop()
+                service.supervisor.ensure()
+        return {"ok": True, "note": "sesión guardada; el bridge la reutilizará"}
 
     @app.get("/api/bridge-log")
     def bridge_log(lines: int = Query(200, ge=1, le=2000)) -> dict:

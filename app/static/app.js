@@ -385,7 +385,14 @@
       },
     };
     withAction(
-      () => api("/api/settings", { method: "PUT", body: JSON.stringify(payload) }),
+      async () => {
+        await api("/api/settings", { method: "PUT", body: JSON.stringify(payload) });
+        const ssid = ($("set-ssid").value || "").trim();
+        if (ssid) {
+          await api("/api/ssid", { method: "POST", body: JSON.stringify({ ssid }) });
+          $("set-ssid").value = "";
+        }
+      },
       "Ajustes guardados"
     );
   });
