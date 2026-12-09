@@ -323,8 +323,10 @@ class Scanner:
                 last_tick_ts > float(entry_ts) + period
                 and last_in_candle >= float(entry_ts) + period - 6
             )
+            using_ticks = False
             if candle is None and ticks_cover:
                 candle = ticks.get(int(entry_ts))
+                using_ticks = True
             if candle is None:
                 if now > float(entry_ts) + give_up:
                     self.store.log_event(
@@ -337,9 +339,17 @@ class Scanner:
             # Precio de entrada de referencia, de la MISMA fuente que el cierre,
             # para que la comparación no mezcle un close de ticks con uno de servidor.
             entry_ref = signal.get("entry_price")
+            # Entrada y cierre deben venir de la MISMA fuente: mezclar el cierre
+            # de ticks con la apertura del servidor inventa diferencias de varios
+            # pips y puede invertir el resultado (CHFJPY 19:21: 187.001 vs 187.008).
             prev = server_by_from.get(int(entry_ts) - period)
-            if prev is None and ticks_cover:
+            if (using_ticks or prev is None) and ticks_cover:
                 prev = ticks.get(int(entry_ts) - period)
+            if using_ticks and prev is None:
+                # El cierre vino de ticks pero falta la apertura en la misma
+                # fuente: mejor esperar a que el servidor publique la vela que
+                # comparar contra el precio de emisión (otra fuente distinta).
+                continue
             if prev is not None and prev.get("close") is not None:
                 entry_ref = prev["close"]
             if (
