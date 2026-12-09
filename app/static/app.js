@@ -249,21 +249,31 @@
       const data = await api("/api/signals?limit=10");
       const body = $("history-body");
       if (!data.signals.length) {
-        body.innerHTML = '<tr><td colspan="5" class="muted">Sin operaciones todavía.</td></tr>';
+        body.innerHTML = '<tr><td colspan="7" class="muted">Sin operaciones todavía.</td></tr>';
         return;
       }
       body.innerHTML = data.signals
         .map((signal) => {
           const outcome = (signal.outcome || "").toUpperCase();
           const cls = outcome === "WIN" ? "win" : outcome === "LOSS" ? "loss" : outcome === "DOJI" ? "doji" : "pending";
+          const level = Number(signal.level || 0);
           const cycle = (signal.cycle_outcome || "").toUpperCase();
-          const gale = Number(signal.level || 0) > 0 ? " (G" + signal.level + ")" : "";
-          const label = (outcome || "pendiente") + gale +
-            (cycle === "WIN_GALE" ? " · ciclo WIN" : cycle === "LOSS" ? " · ciclo LOSS" : "");
+          // Columna Mart.: G0 = entrada, G1+ = martingala (al doble).
+          const galeCell = level > 0
+            ? "<span class='gale-badge'>G" + level + "</span>"
+            : "<span class='muted'>—</span>";
+          // Columna Ciclo: el resultado consolidado entrada + martingala.
+          let cycleCell = "<span class='muted'>—</span>";
+          if (cycle === "WIN") cycleCell = "<span class='win'>WIN</span>";
+          else if (cycle === "WIN_GALE") cycleCell = "<span class='win'>WIN (con G1)</span>";
+          else if (cycle === "LOSS") cycleCell = "<span class='loss'>LOSS</span>";
+          else if (cycle === "DOJI") cycleCell = "<span class='doji'>DOJI</span>";
+          const rowCls = level > 0 ? " class='gale-row'" : "";
           return (
-            "<tr><td class='mono'>" + (signal.entry_ts ? new Date(Number(signal.entry_ts) * 1000).toLocaleTimeString([], {hour: "2-digit", minute: "2-digit"}) : "—") + "</td><td>" +
+            "<tr" + rowCls + "><td class='mono'>" + (signal.entry_ts ? new Date(Number(signal.entry_ts) * 1000).toLocaleTimeString([], {hour: "2-digit", minute: "2-digit"}) : "—") + "</td><td>" +
             (signal.asset || "") + "</td><td>" + (signal.direction || "") + "</td><td class='mono'>" +
-            fmt(signal.confirmacion) + "</td><td class='" + cls + "'>" + label + "</td></tr>"
+            fmt(signal.confirmacion) + "</td><td>" + galeCell + "</td><td class='" + cls + "'>" + (outcome || "pendiente") +
+            "</td><td>" + cycleCell + "</td></tr>"
           );
         })
         .join("");
