@@ -32,7 +32,7 @@ RUN npm install -g puppeteer-core@latest ws@latest
 # Chrome for Testing, NO el Chromium de Debian: Cloudflare deja pasar el primero
 # (medido: pasa en 0 s desde un host con ese binario) y bloquea el segundo con
 # "Just a moment..." indefinidamente.
-RUN npx --yes @puppeteer/browsers install chrome@stable --path /opt/chrome \
+RUN npx --yes @puppeteer/browsers install chrome@151.0.7922.34 --path /opt/chrome \
     && BIN="$(find /opt/chrome -type f -name chrome | head -1)" \
     && chmod +x "$BIN" \
     && ln -sf "$BIN" /usr/local/bin/chrome-ct \

@@ -29,7 +29,8 @@ const { load, chromiumPath, parseArgs, sleep } = require('./lib/deps');
 const SIGN_IN_URL = process.env.QB_SIGNIN_URL || 'https://qxbroker.com/en/sign-in';
 const CHALLENGE = /just a moment|verification|attention required|checking your browser/i;
 const UA =
-  'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
+  process.env.QB_USER_AGENT ||
+  'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/151.0.0.0 Safari/537.36';
 
 function log(message) {
   console.log(`[login] ${message}`);
