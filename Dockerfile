@@ -9,7 +9,7 @@ ENV DEBIAN_FRONTEND=noninteractive \
     PYTHONUNBUFFERED=1 \
     PIP_NO_CACHE_DIR=1 \
     QB_NODE_MODULES=/usr/local/lib/node_modules \
-    QB_CHROME=/usr/local/bin/chrome-ct \
+    QB_CHROME=/usr/local/bin/chrome-pw \
     QB_DISPLAY=:99 \
     QB_APP_PORT=8000
 
@@ -29,13 +29,15 @@ RUN pip3 install --break-system-packages -r requirements.txt
 # puppeteer-core + ws en la ruta global que usa el bridge.
 RUN npm install -g puppeteer-core@latest ws@latest
 
-# Chrome for Testing, NO el Chromium de Debian: Cloudflare deja pasar el primero
-# (medido: pasa en 0 s desde un host con ese binario) y bloquea el segundo con
-# "Just a moment..." indefinidamente.
-RUN npx --yes @puppeteer/browsers install chrome@151.0.7922.34 --path /opt/chrome \
-    && BIN="$(find /opt/chrome -type f -name chrome | head -1)" \
+# Chromium de Playwright: es EXACTAMENTE el binario que pasa Cloudflare en el
+# entorno donde se capturó el protocolo. El Chromium de Debian y el chrome@stable
+# de puppeteer quedaban en "Just a moment..." indefinidamente.
+RUN npm install -g playwright@latest \
+    && npx --yes playwright install chromium \
+    && BIN="$(find /root/.cache/ms-playwright /ms-playwright -type f -name chrome -path '*chrome-linux*' 2>/dev/null | head -1)" \
+    && test -n "$BIN" \
     && chmod +x "$BIN" \
-    && ln -sf "$BIN" /usr/local/bin/chrome-ct \
+    && ln -sf "$BIN" /usr/local/bin/chrome-pw \
     && "$BIN" --version
 
 COPY . .
