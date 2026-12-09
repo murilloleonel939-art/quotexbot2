@@ -588,6 +588,19 @@ async function main() {
   });
 
   log('abriendo quotex.com para pasar Cloudflare');
+  try {
+    const ipRes = await page.evaluate(async () => {
+      try {
+        const r = await fetch('https://api.ipify.org?format=json');
+        return await r.text();
+      } catch (e) {
+        return 'no disponible';
+      }
+    });
+    log(`IP de salida: ${String(ipRes).slice(0, 60)}`);
+  } catch (error) {
+    log('no se pudo leer la IP de salida');
+  }
   await page.goto('https://quotex.com/en/', { waitUntil: 'domcontentloaded', timeout: 90000 });
   const title = await waitForChallenge(page, 90000);
   if (!title) {

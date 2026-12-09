@@ -9,13 +9,13 @@ ENV DEBIAN_FRONTEND=noninteractive \
     PYTHONUNBUFFERED=1 \
     PIP_NO_CACHE_DIR=1 \
     QB_NODE_MODULES=/usr/local/lib/node_modules \
-    QB_CHROME=/usr/bin/chromium \
+    QB_CHROME=/usr/local/bin/chrome-ct \
     QB_DISPLAY=:99 \
     QB_APP_PORT=8000
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
         python3 python3-pip python3-venv \
-        chromium xvfb xauth procps curl ca-certificates \
+        xvfb xauth procps curl ca-certificates \
         fonts-liberation fonts-freefont-ttf \
         libnss3 libatk1.0-0 libatk-bridge2.0-0 libcups2 libdrm2 libgbm1 \
         libasound2 libpangocairo-1.0-0 libxkbcommon0 libxcomposite1 libxdamage1 libxrandr2 \
@@ -28,6 +28,14 @@ RUN pip3 install --break-system-packages -r requirements.txt
 
 # puppeteer-core + ws en la ruta global que usa el bridge.
 RUN npm install -g puppeteer-core@latest ws@latest
+
+# Chrome for Testing, NO el Chromium de Debian: Cloudflare deja pasar el primero
+# (medido: pasa en 0 s desde un host con ese binario) y bloquea el segundo con
+# "Just a moment..." indefinidamente.
+RUN npx --yes @puppeteer/browsers install chrome@stable --path /opt/chrome \
+    && BIN="$(find /opt/chrome -type f -name chrome -perm -u+x | head -1)" \
+    && ln -sf "$BIN" /usr/local/bin/chrome-ct \
+    && "$BIN" --version
 
 COPY . .
 
