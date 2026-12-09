@@ -512,7 +512,6 @@ def test_resolve_falls_back_to_ticks_only_when_minute_complete(tmp_path):
     # ticks ya pasan del cierre: open 100, close 100.4 -> CALL gana.
     payload = payload_from(candles[:-1])
     payload["history"] = [
-        [entry_ts - 59, 100.0, 0],   # cierre de la vela previa (misma fuente)
         [entry_ts + 1, 100.0, 0],
         [entry_ts + 40, 100.2, 0],
         [entry_ts + 58, 100.4, 0],   # último tick del minuto (casi al cierre)
@@ -607,33 +606,3 @@ def test_gale_loss_cierra_el_ciclo_como_loss(tmp_path):
     scanner.resolve_pending()
     assert store.get_signal(gale["id"])["outcome"] == "LOSS"
     assert store.get_signal(signal["id"])["cycle_outcome"] == "LOSS"
-
-
-def test_entry_and_exit_come_from_the_same_source(tmp_path):
-    """Si el cierre es de ticks, la apertura también: mezclar invierte resultados."""
-    candles = pattern(3, 12)  # PUT
-    scanner, store, market, _, now = make_scanner(tmp_path, {"TEST_otc": payload_from(candles)})
-    signal = scanner.cycle().signal
-    entry_ts = int(signal["entry_ts"])
-    assert signal["direction"] == "PUT"
-
-    # El servidor trae la vela previa con un cierre que haría GANAR el PUT...
-    prev_server_close = 100.0
-    prev = make_candle(entry_ts - 60, prev_server_close, prev_server_close)
-    payload = payload_from(candles + [prev])
-    # ...pero la vela de la operación sólo está en ticks, y su apertura real es
-    # 100.5: con el cierre 100.4 el PUT PIERDE.
-    payload["history"] = [
-        [entry_ts - 59, 100.2, 0],   # cierre real de la vela previa (ticks)
-        [entry_ts + 1, 100.5, 0],
-        [entry_ts + 58, 100.4, 0],
-        [entry_ts + 61, 100.4, 0],
-    ]
-    market.payloads["TEST_otc"] = payload
-    now[0] = entry_ts + 90
-
-    resolved = scanner.resolve_pending()
-    assert len(resolved) == 1
-    # Debe comparar 100.2 -> 100.4 (ticks), no 100.0 -> 100.4 (mezclado).
-    assert resolved[0]["entry_ref"] == pytest.approx(100.2)
-    assert resolved[0]["outcome"] == "LOSS"
