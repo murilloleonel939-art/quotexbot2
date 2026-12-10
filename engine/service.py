@@ -59,14 +59,24 @@ class BrokerMarket:
 
     def _client(self):
         client = self.supervisor.client
-        if client is not None and client.connected:
-            # Un bridge muerto deja el socket local "conectado" hasta que se
-            # intenta escribir, así que se comprueba con un ping corto.
-            if client.ping():
-                return client
-            self._on_event("bridge_error", {"error": "bridge sin respuesta (ping)"})
-            return self.supervisor.restart_with_login()
-        return self.supervisor.ensure()
+        if client is None:
+            return self.supervisor.ensure()
+        # Enlace sano: mismo cliente (con un ping corto, porque un bridge muerto
+        # deja el socket local "conectado" hasta que se intenta escribir).
+        if client.connected and client.ping():
+            return client
+        # Enlace caído o sin respuesta. Reconectar el socket local cuesta ~1 s y
+        # NO implica relanzar Chromium ni hacer login: eso tardaba minutos y
+        # dejaba el motor sin datos (era el bucle "se cae y no vuelve").
+        self._on_event("bridge_error", {"error": "enlace local caído: reconectando"})
+        try:
+            return client.reconnect()
+        except Exception as exc:  # noqa: BLE001
+            self._on_event("bridge_error", {"error": f"reconexión local falló: {exc}"})
+        # El proceso del bridge sí está muerto: se relanza el STREAM con el
+        # SSID guardado, sin login.
+        self._on_event("bridge_error", {"error": "relanzando stream (sin login)"})
+        return self.supervisor.restart_stream()
 
     def instruments(self) -> list:
         try:

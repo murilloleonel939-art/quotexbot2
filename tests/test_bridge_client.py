@@ -27,7 +27,9 @@ def fake_bridge():
             requests.append(command)
             cmd = command.get("cmd")
             reply = {"id": command.get("id")}
-            if cmd == "status":
+            if cmd == "ping":
+                reply.update({"event": "pong", "ts": 1.0})
+            elif cmd == "status":
                 reply.update({"event": "status", "authorized": True, "instruments": 92})
             elif cmd == "instruments":
                 reply.update({"event": "instruments", "instruments": [[1, "A_otc", "A (OTC)", "currency", 0, 80]]})
@@ -94,5 +96,83 @@ def test_connection_failure_is_reported():
 
 def test_ping(fake_bridge):
     with BridgeClient(port=PORT) as client:
-        # `ping` no está implementado en el fake: devuelve error -> False
-        assert client.ping() in (True, False)
+        assert client.ping() is True
+
+
+def test_closed_socket_is_not_connected(fake_bridge):
+    """Un socket cerrado no debe contar como conexión viva."""
+    client = BridgeClient(port=PORT)
+    client.connect(retries=2, delay=0)
+    assert client.connected
+    # Cierre brusco sin pasar por close(): simula el corte real.
+    client._ws.close()
+    assert client.connected is False
+
+
+def test_ping_never_raises_on_dead_socket(fake_bridge):
+    """ping() devuelve False ante un socket muerto; nunca propaga al motor."""
+    client = BridgeClient(port=PORT)
+    client.connect(retries=2, delay=0)
+    client._ws.close()
+    assert client.ping() is False
+
+
+def test_send_after_close_raises_bridge_error(fake_bridge):
+    """ConnectionClosedError debe convertirse en BridgeError (capturable)."""
+    client = BridgeClient(port=PORT)
+    client.connect(retries=2, delay=0)
+    client._ws.close()
+    with pytest.raises(BridgeError):
+        client.status()
+    assert client.connected is False
+
+
+def test_reconnect_reestablishes_without_supervisor(fake_bridge):
+    """reconnect() recupera el enlace local sin relanzar Chromium ni login."""
+    client = BridgeClient(port=PORT)
+    client.connect(retries=2, delay=0)
+    client._ws.close()
+    assert client.connected is False
+    client.reconnect(attempts=2, delay=0)
+    assert client.connected is True
+    assert client.ping() is True
+
+
+def test_market_reconnects_locally_before_relaunching(fake_bridge):
+    """Un corte del enlace local se resuelve reconectando, sin relanzar el stream.
+
+    Era la causa del bucle "se cae y no vuelve": cada corte disparaba un login
+    completo (minutos) en vez de reconectar el socket (~1 s).
+    """
+    from engine.service import BrokerMarket
+
+    class FakeSupervisor:
+        client = None
+        restarts = 0
+
+        def ensure(self):
+            return "ensure"
+
+        def restart_stream(self):
+            FakeSupervisor.restarts += 1
+            return "restart_stream"
+
+        def restart_with_login(self):
+            FakeSupervisor.restarts += 100
+            return "restart_with_login"
+
+    client = BridgeClient(port=PORT)
+    client.connect(retries=2, delay=0)
+    supervisor = FakeSupervisor()
+    supervisor.client = client
+    market = BrokerMarket(supervisor, lambda *a, **k: None)
+
+    # Enlace sano: se usa el mismo cliente.
+    assert market._client() is client
+
+    # Se cae el enlace local: debe reconectar y NO relanzar nada.
+    client._ws.close()
+    got = market._client()
+    assert got is client
+    assert supervisor.restarts == 0
+    assert client.connected is True

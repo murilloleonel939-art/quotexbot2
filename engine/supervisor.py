@@ -20,6 +20,7 @@ import os
 import shutil
 import signal
 import subprocess
+import threading
 import time
 from pathlib import Path
 from typing import Callable
@@ -57,6 +58,7 @@ class BridgeSupervisor:
         self._on_event = on_event or (lambda kind, data: None)
         self.log_path = log_path or (cfg.data_dir / "bridge.log")
         self.client: BridgeClient | None = None
+        self._restart_lock = threading.RLock()
         self._stream: subprocess.Popen | None = None
         self._xvfb: subprocess.Popen | None = None
         self._login_proc: subprocess.Popen | None = None
@@ -225,29 +227,58 @@ class BridgeSupervisor:
     # --- API --------------------------------------------------------------
     def ensure(self, attempts: int = 6) -> BridgeClient:
         """Garantiza un bridge autorizado, rehaciendo login si hace falta."""
-        ssid = self.store.get_ssid()
-        last_error: Exception | None = None
-        for attempt in range(1, attempts + 1):
+        with self._restart_lock:
+            ssid = self.store.get_ssid()
+            last_error: Exception | None = None
+            for attempt in range(1, attempts + 1):
+                try:
+                    if not ssid:
+                        ssid = self.login()
+                    if self._stream is None or self._stream.poll() is not None:
+                        self._start_stream(ssid)
+                    return self.wait_ready()
+                except (SupervisorError, BridgeError) as exc:
+                    last_error = exc
+                    self._log(f"bridge: intento {attempt}/{attempts} falló: {exc}")
+                    # Sólo se pide login nuevo si el servidor RECHAZÓ la sesión.
+                    # Un fallo de arranque o de Cloudflare no invalida el SSID, y
+                    # borrarlo forzaba un login (minutos) en cada reintento.
+                    if "reject" in str(exc).lower() or "unauthorized" in str(exc).lower():
+                        ssid = ""
+                    self.stop()
+                    time.sleep(min(30, 5 * attempt))
+            raise SupervisorError(f"bridge no disponible: {last_error}")
+
+    def restart_stream(self, timeout: float = 240.0) -> BridgeClient:
+        """Relanza SÓLO el stream con el SSID guardado (sin login).
+
+        Es la recuperación correcta cuando el navegador o el WebSocket mueren:
+        la sesión de Quotex sigue siendo válida aunque el proceso local caiga.
+        Si el stream rechaza el SSID, entonces sí se hace login.
+        """
+        with self._restart_lock:
+            ssid = self.store.get_ssid()
+            if not ssid:
+                return self.restart_with_login()
+            self.stop(keep_xvfb=True)
             try:
-                if not ssid:
-                    ssid = self.login()
-                if self._stream is None or self._stream.poll() is not None:
-                    self._start_stream(ssid)
-                return self.wait_ready()
+                self._start_stream(ssid)
+                return self.wait_ready(timeout=timeout)
             except (SupervisorError, BridgeError) as exc:
-                last_error = exc
-                self._log(f"bridge: intento {attempt}/{attempts} falló: {exc}")
-                self.stop()
-                ssid = ""
-                time.sleep(min(30, 5 * attempt))
-        raise SupervisorError(f"bridge no disponible: {last_error}")
+                self._log(f"stream: relanzar con el SSID guardado falló: {exc}")
+                self.stop(keep_xvfb=True)
+                # La sesión caducó de verdad: aquí sí toca login.
+                return self.restart_with_login()
 
     def restart_with_login(self) -> BridgeClient:
         self.stop()
         return self.ensure()
 
-    def stop(self) -> None:
-        for proc_name in ("_stream", "_xvfb", "_login_proc"):
+    def stop(self, keep_xvfb: bool = False) -> None:
+        names = ["_stream", "_login_proc"]
+        if not keep_xvfb:
+            names.append("_xvfb")
+        for proc_name in names:
             proc: subprocess.Popen | None = getattr(self, proc_name, None)
             if proc is None:
                 continue

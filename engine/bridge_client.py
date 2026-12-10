@@ -53,7 +53,22 @@ class BridgeClient:
     # --- ciclo de vida ----------------------------------------------------
     @property
     def connected(self) -> bool:
-        return self._ws is not None
+        # Un socket cerrado sigue siendo un objeto no-None: comprobar también
+        # el estado del protocolo evita dar por viva una conexión ya muerta.
+        ws = self._ws
+        if ws is None:
+            return False
+        try:
+            state = getattr(getattr(ws, "protocol", None), "state", None)
+            if state is not None and getattr(state, "name", "") in {
+                "CLOSED",
+                "CLOSING",
+            }:
+                self._mark_dead()
+                return False
+        except Exception:  # noqa: BLE001
+            pass
+        return True
 
     def connect(self, retries: int = 20, delay: float = 0.5) -> "BridgeClient":
         last_error: Exception | None = None
@@ -80,6 +95,24 @@ class BridgeClient:
                     time.sleep(delay)
         raise BridgeError(f"no se pudo conectar al bridge {self.url}: {last_error}")
 
+    def reconnect(self, attempts: int = 3, delay: float = 1.0) -> "BridgeClient":
+        """Cierra el socket local y reconecta SIN tocar el bridge/Quotex.
+
+        Un corte del enlace Python<->bridge no significa que la sesión de Quotex
+        esté muerta: reconectar aquí cuesta ~1 s, mientras que relanzar el
+        stream (y menos aún hacer login) cuesta minutos y suele fallar.
+        """
+        self._mark_dead()
+        last_error: Exception | None = None
+        for attempt in range(max(1, attempts)):
+            try:
+                return self.connect(retries=1, delay=0)
+            except BridgeError as exc:
+                last_error = exc
+                if attempt < attempts - 1:
+                    time.sleep(delay)
+        raise BridgeError(f"no se pudo reconectar al bridge: {last_error}")
+
     def close(self) -> None:
         if self._ws is not None:
             try:
@@ -100,18 +133,39 @@ class BridgeClient:
     def _send(self, payload: dict) -> None:
         if self._ws is None:
             raise BridgeError("bridge no conectado")
-        self._ws.send(json.dumps(payload))
+        try:
+            self._ws.send(json.dumps(payload))
+        except Exception as exc:  # noqa: BLE001 - cualquier fallo de socket es BridgeError
+            # ConnectionClosedError / ConnectionClosedOK / OSError no heredan de
+            # BridgeError: si escapan, matan el ciclo del motor.
+            self._mark_dead()
+            raise BridgeError(f"bridge caído al enviar: {exc}") from exc
 
     def _recv(self, timeout: float) -> dict:
         if self._ws is None:
             raise BridgeError("bridge no conectado")
-        raw = self._ws.recv(timeout=timeout)
+        try:
+            raw = self._ws.recv(timeout=timeout)
+        except TimeoutError:
+            raise
+        except Exception as exc:  # noqa: BLE001
+            self._mark_dead()
+            raise BridgeError(f"bridge caído al recibir: {exc}") from exc
         if isinstance(raw, (bytes, bytearray)):
             raw = raw.decode("utf-8", "replace")
         try:
             return json.loads(raw)
         except ValueError as exc:
             raise BridgeError(f"mensaje de bridge inválido: {raw[:120]!r}") from exc
+
+    def _mark_dead(self) -> None:
+        """Marca la conexión como muerta para que el supervisor la reconstruya."""
+        ws, self._ws = self._ws, None
+        if ws is not None:
+            try:
+                ws.close()
+            except Exception:  # noqa: BLE001
+                pass
 
     def request(self, cmd: str, timeout: float | None = None, **fields: Any) -> dict:
         """Envía un comando y espera la respuesta con el mismo `id`.
@@ -171,5 +225,5 @@ class BridgeClient:
         try:
             self.request("ping", timeout=5)
             return True
-        except BridgeError:
+        except Exception:  # noqa: BLE001 - nunca debe propagar al ciclo del motor
             return False
