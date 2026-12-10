@@ -38,6 +38,7 @@ EXIT_AUTH_FAILED = 3
 EXIT_BROWSER_FAILED = 4
 
 CLOUDFLARE_EXIT_CODE = 5  # bridge/stream.js: challenge de Cloudflare sin ceder
+AUTH_EXIT_CODE = 3        # bridge/stream.js: SSID inválido o caducado
 DISPLAY = os.environ.get("QB_DISPLAY", ":99")
 SCREEN = os.environ.get("QB_SCREEN", "1366x900x24")
 
@@ -254,6 +255,11 @@ class BridgeSupervisor:
                 code = self._stream.returncode
                 if code == CLOUDFLARE_EXIT_CODE:
                     raise SupervisorError("cloudflare no cedió")
+                if code == AUTH_EXIT_CODE:
+                    # El servidor cerró el socket sin autorizar: el SSID no vale
+                    # y hay que rehacer login (antes se reintentaba en bucle con
+                    # la misma sesión muerta).
+                    raise SupervisorError("sesión rechazada por Quotex (SSID caducado)")
                 raise SupervisorError(f"el stream murió (exit {code})")
             try:
                 if not client.connected:
@@ -305,7 +311,11 @@ class BridgeSupervisor:
                     # Sólo se pide login nuevo si el servidor RECHAZÓ la sesión.
                     # Un fallo de arranque o de Cloudflare no invalida el SSID, y
                     # borrarlo forzaba un login (minutos) en cada reintento.
-                    if "reject" in str(exc).lower() or "unauthorized" in str(exc).lower():
+                    motivo = str(exc).lower()
+                    if any(
+                        clave in motivo
+                        for clave in ("reject", "unauthorized", "rechaz", "caduc")
+                    ):
                         ssid = ""
                     self.stop()
                     self._wait_cancel(min(30, 5 * attempt))

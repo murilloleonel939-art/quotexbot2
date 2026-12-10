@@ -150,3 +150,51 @@ def test_ensure_prueba_perfil_nuevo_tras_bloqueo_de_cloudflare(tmp_path, monkeyp
     assert supervisor.ensure() == "cliente"
     assert perfiles[0] is None    # primero el persistente del login
     assert perfiles[1] == ""      # después, perfil nuevo
+
+
+def test_ensure_hace_login_si_la_sesion_fue_rechazada(tmp_path, monkeypatch):
+    """Exit 3 (SSID caducado) debe disparar login, no reintentar con la sesión muerta."""
+    from engine.supervisor import SupervisorError
+
+    cfg = _cfg(tmp_path)
+
+    class Store:
+        def __init__(self):
+            self.ssid = "SSID_VIEJO"
+
+        def get_ssid(self):
+            return self.ssid
+
+        def save_ssid(self, ssid):
+            self.ssid = ssid
+
+    store = Store()
+    supervisor = BridgeSupervisor(cfg, store=store)
+    monkeypatch.setattr(supervisor, "ensure_display", lambda: ":99")
+    monkeypatch.setattr(supervisor, "_wait_cancel", lambda seconds: None)
+    monkeypatch.setattr(supervisor, "stop", lambda **kw: None)
+    monkeypatch.setattr(supervisor, "_start_stream", lambda ssid, profile=None: None)
+
+    logins = {"n": 0}
+
+    def fake_login(timeout: float = 180.0):
+        logins["n"] += 1
+        # `login()` real persiste el SSID; el falso debe imitarlo.
+        store.save_ssid("SSID_NUEVO")
+        return "SSID_NUEVO"
+
+    monkeypatch.setattr(supervisor, "login", fake_login)
+
+    intentos = {"n": 0}
+
+    def fake_wait_ready(timeout: float = 300.0):
+        intentos["n"] += 1
+        if intentos["n"] == 1:
+            raise SupervisorError("sesión rechazada por Quotex (SSID caducado)")
+        return "cliente"
+
+    monkeypatch.setattr(supervisor, "wait_ready", fake_wait_ready)
+
+    assert supervisor.ensure() == "cliente"
+    assert logins["n"] == 1          # hizo login nuevo
+    assert store.ssid == "SSID_NUEVO"

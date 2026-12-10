@@ -249,6 +249,13 @@ function handlePageMessage(message) {
         sendToClients({ event: 'auth', ok: false, message: 'reconnect_failed' });
         shutdown(EXIT_AUTH_FAILED, 'reconexión fallida');
       }
+      // Nunca se autorizó y el socket se cierra una y otra vez: el SSID no vale.
+      // Se pide login en segundos en vez de esperar 60 s al watchdog.
+      if (!everAuthorized && consecutiveFailures >= 3) {
+        log('3 cierres sin autorizar: SSID inválido, pido login nuevo');
+        sendToClients({ event: 'auth', ok: false, message: 'auth_failed' });
+        shutdown(EXIT_AUTH_FAILED, 'sin autorización');
+      }
       break;
     case 'error':
       log('socket.io: error');
