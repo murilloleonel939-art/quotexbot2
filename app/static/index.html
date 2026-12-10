@@ -41,6 +41,16 @@
       <span class="muted">Último error</span>
       <span id="last-error" class="mono" style="color:var(--red)">—</span>
     </div>
+    <details id="bridge-log-box" style="margin-top:10px">
+      <summary class="muted" style="cursor:pointer">
+        Registro del bridge (login y conexión)
+      </summary>
+      <pre id="bridge-log" class="mono" style="
+        margin:8px 0 0; padding:10px; max-height:220px; overflow:auto;
+        font-size:11px; line-height:1.45; white-space:pre-wrap;
+        background:rgba(255,255,255,.03); border-radius:8px;
+        color:var(--text-secondary,#9aa4b2)">cargando…</pre>
+    </details>
     <div class="actions" style="margin-top:12px">
       <button id="btn-start" class="primary">Arrancar motor</button>
       <button id="btn-stop" class="ghost">Detener</button>
@@ -195,6 +205,6 @@
 </dialog>
 
 <div id="toast" class="toast"></div>
-<script src="/static/app.js?v=20261210b"></script>
+<script src="/static/app.js?v=20261210c"></script>
 </body>
 </html>

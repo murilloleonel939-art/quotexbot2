@@ -45,7 +45,7 @@ async function waitForChallenge(page, timeoutMs) {
   while (Date.now() - start < timeoutMs) {
     const title = await page.title().catch(() => '');
     if (!CHALLENGE.test(title)) return title;
-    if (!reloaded && Date.now() - start > 20000) {
+    if (!reloaded && Date.now() - start > 15000) {
       reloaded = true;
       log('challenge sin ceder a los 20 s: recargando una vez');
       await page.reload({ waitUntil: 'domcontentloaded', timeout: 30000 }).catch(() => {});
@@ -197,8 +197,8 @@ async function main() {
     await page.goto(SIGN_IN_URL, { waitUntil: 'domcontentloaded', timeout: 120000 });
 
     const clearance = await hasCfClearance(page, 'https://quotex.com');
-    if (clearance) log('cf_clearance presente en el perfil: challenge debería ceder rápido');
-    const title = await waitForChallenge(page, clearance ? 15000 : 45000);
+    if (clearance) log('cf_clearance presente en el perfil');
+    const title = await waitForChallenge(page, 45000);
     if (!title) {
       log(`Cloudflare no cedió; título actual: ${await page.title()}`);
       process.exit(4);

@@ -245,6 +245,20 @@
     }
   }
 
+  // Log del bridge en vivo: sin esto no se sabía si el login había pasado.
+  async function loadBridgeLog() {
+    const box = $("bridge-log");
+    if (!box) return;
+    try {
+      const data = await api("/api/bridge-log?lines=14");
+      const lines = (data.lines || []).filter(Boolean);
+      box.textContent = lines.length ? lines.join("\n") : "sin actividad todavía";
+      box.scrollTop = box.scrollHeight;
+    } catch (error) {
+      box.textContent = "no se pudo leer el registro";
+    }
+  }
+
   async function loadSignals() {
     try {
       const data = await api("/api/signals?limit=10");
@@ -472,5 +486,7 @@
     setInterval(loadSignals, 20000);
     setInterval(loadStats, 20000);
     loadStats();
+    loadBridgeLog();
+    setInterval(loadBridgeLog, 5000);
   });
 })();

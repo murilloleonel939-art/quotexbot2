@@ -539,7 +539,7 @@ async function waitForChallenge(targetPage, timeoutMs) {
       title = '';
     }
     if (title && !CHALLENGE.test(title)) return title;
-    if (!reloaded && Date.now() - start > 20000) {
+    if (!reloaded && Date.now() - start > 15000) {
       reloaded = true;
       log('challenge sin ceder a los 20 s: recargando una vez');
       await targetPage
@@ -640,8 +640,8 @@ async function main() {
   }
   await page.goto('https://quotex.com/en/', { waitUntil: 'domcontentloaded', timeout: 120000 });
   const clearance = await hasCfClearance(page, 'https://quotex.com');
-  if (clearance) log('cf_clearance presente: el challenge debería ceder rápido');
-  const title = await waitForChallenge(page, clearance ? 15000 : 45000);
+  if (clearance) log('cf_clearance presente en el perfil');
+  const title = await waitForChallenge(page, 45000);
   if (!title) {
     log('Cloudflare no cedió: no se abre el WS');
     shutdown(EXIT_BROWSER_FAILED, 'cloudflare');
