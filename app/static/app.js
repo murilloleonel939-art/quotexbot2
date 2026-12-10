@@ -16,6 +16,7 @@
     analyzing: "Analizando activos…",
     confirming: "Confirmando candidato…",
     result: "Señal emitida · esperando resultado",
+    stopping: "Deteniendo… (esperando a que termine el ciclo)",
     stopped: "Motor detenido",
     error: "Error (reintentando)",
   };
@@ -339,9 +340,11 @@
       // Si no arrancó, decirlo con el motivo en vez de fingir éxito.
       if (result && result.started === false) {
         throw new Error(
-          "No se arrancó: " + (result.reason === "motor_ya_en_marcha"
-            ? "el motor anterior todavía está cerrándose, espera unos segundos"
-            : (result.reason || "motivo desconocido"))
+          "No se arrancó: " + (result.reason === "motor_deteniendose"
+            ? "el motor anterior todavía se está deteniendo; espera unos segundos"
+            : result.reason === "motor_ya_en_marcha"
+              ? "ya hay un motor en marcha"
+              : (result.reason || "motivo desconocido"))
         );
       }
     }, "Motor arrancado")

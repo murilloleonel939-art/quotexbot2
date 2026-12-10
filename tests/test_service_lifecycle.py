@@ -8,6 +8,7 @@ crear otro mientras `running` seguía siendo True.
 from __future__ import annotations
 
 import threading
+import time
 
 from engine.service import EngineService
 
@@ -98,3 +99,48 @@ def test_el_hilo_antiguo_no_revive_tras_parar():
     service.stop()
     assert salidas == [1.0]
     assert service.running is False
+
+
+def test_arrancar_tras_detener_espera_a_que_termine():
+    """Si el hilo anterior aún se está deteniendo, Arrancar espera y arranca.
+
+    Era el síntoma reportado: el panel mostraba "ACTIVO" (running True, hilo
+    viejo muriendo) mientras pulsar Arrancar devolvía False.
+    """
+    service = make_service()
+    viejo = threading.Thread(target=lambda: time.sleep(0.4), daemon=True)
+    viejo.start()
+    service._thread = viejo
+    service._stop.set()  # como si se hubiera pulsado Detener
+
+    assert service.running is True
+    assert service.start() is True          # espera y arranca
+    assert service.running is True
+    assert service.start_reason == ""
+    service.stop()
+
+
+def test_arrancar_no_finge_si_el_viejo_no_muere():
+    """Si el hilo no termina, se informa el motivo en vez de decir 'arrancado'."""
+    service = make_service()
+    vivo = threading.Thread(target=lambda: threading.Event().wait(30), daemon=True)
+    vivo.start()
+    service._thread = vivo
+    service._stop.set()
+    # No se esperan 25 s reales en el test.
+    service._join_previous = lambda timeout=15.0: None
+
+    assert service.start() is False
+    assert service.start_reason == "motor_deteniendose"
+
+
+def test_arrancar_limpia_el_estado_detenido():
+    """El panel no debe seguir diciendo 'Motor detenido' con el motor activo."""
+    service = make_service()
+    service.start()
+    assert service.phase != "stopped"
+    service.stop()
+    assert service.phase == "stopped"
+    service.start()
+    assert service.phase == "idle"
+    service.stop()

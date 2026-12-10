@@ -149,11 +149,17 @@ class EngineService:
 
     def start(self) -> bool:
         if self.running:
-            # Hay motor vivo: no se espera aquí (bloquearía la petición HTTP);
-            # `stop()` ya se encarga del join, así que este caso sólo ocurre si
-            # de verdad sigue en marcha.
-            self.start_reason = "motor_ya_en_marcha"
-            return False
+            # Si el hilo está en proceso de parada (Detener pulsado hace poco),
+            # se espera a que termine en vez de negarse a arrancar: era el caso
+            # "le doy a Arrancar y sigue detenido".
+            if self._stop.is_set():
+                self.phase = "stopping"
+                self._join_previous(timeout=25.0)
+            if self.running:
+                self.start_reason = (
+                    "motor_deteniendose" if self._stop.is_set() else "motor_ya_en_marcha"
+                )
+                return False
         # Referencia a un hilo ya terminado: se limpia sin coste.
         self._join_previous(timeout=2.0)
         self.build()
@@ -161,6 +167,9 @@ class EngineService:
         # viejo viera el `clear()` del `start()` y siguiera trabajando.
         self._stop = threading.Event()
         self.start_reason = ""
+        # Sin esto el panel mostraba "Motor detenido" con el motor ya activo,
+        # porque `phase` se quedaba con el valor que puso `stop()`.
+        self.phase = "idle"
         self.started_at = time.time()
         self._thread = threading.Thread(
             target=self._loop, args=(self._stop,), name="engine", daemon=True
@@ -171,9 +180,11 @@ class EngineService:
     def stop(self) -> bool:
         was_running = self.running or self._thread is not None
         self._stop.set()
-        self.phase = "stopped"
         # Sin join, el hilo seguía vivo dentro de un `_sleep` y `running` mentía.
         self._join_previous()
+        # Si el hilo sigue trabajando (p. ej. esperando al bridge), no se puede
+        # decir "detenido": se informa "deteniendo" y el arranque esperará.
+        self.phase = "stopping" if self.running else "stopped"
         return was_running
 
     def _join_previous(self, timeout: float = 15.0) -> None:
