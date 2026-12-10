@@ -37,18 +37,22 @@ function log(message) {
 }
 
 async function waitForChallenge(page, timeoutMs) {
-  const deadline = Date.now() + timeoutMs;
-  while (Date.now() < deadline) {
-    let title = '';
-    try {
-      title = await page.title();
-    } catch (error) {
-      title = '';
+  // Corta antes: si a los 20 s no cedió, se recarga una vez; si tampoco, se
+  // devuelve el título actual para fallar rápido. Antes se esperaban 180 s
+  // por intento y cada reintento costaba minutos.
+  const start = Date.now();
+  let reloaded = false;
+  while (Date.now() - start < timeoutMs) {
+    const title = await page.title().catch(() => '');
+    if (!CHALLENGE.test(title)) return title;
+    if (!reloaded && Date.now() - start > 20000) {
+      reloaded = true;
+      log('challenge sin ceder a los 20 s: recargando una vez');
+      await page.reload({ waitUntil: 'domcontentloaded', timeout: 30000 }).catch(() => {});
     }
-    if (title && !CHALLENGE.test(title)) return title;
-    await sleep(1500);
+    await sleep(1000);
   }
-  return null;
+  return await page.title().catch(() => '');
 }
 
 function extractSession(text) {
@@ -74,8 +78,21 @@ async function main() {
   }
 
   const puppeteer = load('puppeteer-core');
+  // Cookie de Cloudflare en el perfil persistente: si existe, no hay que
+  // esperar 45 s al challenge.
+  async function hasCfClearance(page, domain) {
+    try {
+      const cookies = await page.cookies(domain);
+      return cookies.some((c) => c.name === 'cf_clearance' && c.value);
+    } catch (error) {
+      return false;
+    }
+  }
   fs.mkdirSync(profileRoot, { recursive: true });
-  const userDataDir = path.join(profileRoot, `login-${Date.now()}`);
+  // Perfil PERSISTENTE: se reutiliza entre login y stream para que Cloudflare
+  // só se pase una vez (antes cada proceso abría un Chromium nuevo y repetía
+  // el challenge).
+  const userDataDir = args.profile || path.join(profileRoot, 'persistent');
   const launchArgs = [
     '--no-sandbox',
     '--disable-dev-shm-usage',
@@ -88,13 +105,28 @@ async function main() {
   let browser = null;
   let ssid = null;
   try {
-    browser = await puppeteer.launch({
-      executablePath: chromiumPath(),
-      headless: false,
-      userDataDir,
-      args: launchArgs,
-      defaultViewport: null
-    });
+    const launch = () =>
+      puppeteer.launch({
+        executablePath: chromiumPath(),
+        headless: false,
+        userDataDir,
+        args: launchArgs,
+        defaultViewport: null
+      });
+    try {
+      browser = await launch();
+    } catch (error) {
+      const msg = String((error && error.message) || error);
+      if (/ERR_INVALID_AUTH_CREDENTIALS|auth/i.test(msg)) {
+        // Un perfil viejo puede romper la autenticación del proxy: se limpia y
+        // se reintenta una sola vez con perfil nuevo.
+        log('perfil incompatible con el proxy: se recrea');
+        try { fs.rmSync(userDataDir, { recursive: true, force: true }); } catch (e) {}
+        browser = await launch();
+      } else {
+        throw error;
+      }
+    }
     const pages = await browser.pages();
     const page = pages[0] || (await browser.newPage());
     if (proxy && proxyUser) {
@@ -164,7 +196,9 @@ async function main() {
     log(`navegando a ${SIGN_IN_URL}`);
     await page.goto(SIGN_IN_URL, { waitUntil: 'domcontentloaded', timeout: 120000 });
 
-    const title = await waitForChallenge(page, 180000);
+    const clearance = await hasCfClearance(page, 'https://quotex.com');
+    if (clearance) log('cf_clearance presente en el perfil: challenge debería ceder rápido');
+    const title = await waitForChallenge(page, clearance ? 15000 : 45000);
     if (!title) {
       log(`Cloudflare no cedió; título actual: ${await page.title()}`);
       process.exit(4);

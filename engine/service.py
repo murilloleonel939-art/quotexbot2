@@ -58,6 +58,9 @@ class BrokerMarket:
         self._on_event = on_event
 
     def _client(self):
+        if self.supervisor is not None and getattr(self.supervisor, "cancelled", False):
+            # Parada pedida: no abrir login ni reintentos largos por una petición.
+            raise BridgeError("cancelado")
         client = self.supervisor.client
         if client is None:
             return self.supervisor.ensure()
@@ -145,7 +148,14 @@ class EngineService:
             self.supervisor = BridgeSupervisor(self.cfg, self.store, on_event=self._on_event)
         if self.scanner is None:
             market = BrokerMarket(self.supervisor, self._on_event)
-            self.scanner = Scanner(self.cfg, self.store, market, on_event=self._on_event)
+            self.scanner = Scanner(
+                self.cfg,
+                self.store,
+                market,
+                on_event=self._on_event,
+                # El barrido se corta en cuanto se pide parar.
+                should_stop=lambda: self._stop.is_set(),
+            )
 
     def start(self) -> bool:
         if self.running:
@@ -170,6 +180,9 @@ class EngineService:
         # Sin esto el panel mostraba "Motor detenido" con el motor ya activo,
         # porque `phase` se quedaba con el valor que puso `stop()`.
         self.phase = "idle"
+        if self.supervisor is not None:
+            # Un arranque nuevo no debe heredar la cancelación del anterior.
+            self.supervisor.reset_cancel()
         self.started_at = time.time()
         self._thread = threading.Thread(
             target=self._loop, args=(self._stop,), name="engine", daemon=True
@@ -180,6 +193,10 @@ class EngineService:
     def stop(self) -> bool:
         was_running = self.running or self._thread is not None
         self._stop.set()
+        if self.supervisor is not None:
+            # Corta login, reintentos y esperas en curso: sin esto el hilo podía
+            # tardar minutos y el panel se quedaba en "Deteniendo…".
+            self.supervisor.cancel()
         # Sin join, el hilo seguía vivo dentro de un `_sleep` y `running` mentía.
         self._join_previous()
         # Si el hilo sigue trabajando (p. ej. esperando al bridge), no se puede
@@ -213,40 +230,49 @@ class EngineService:
 
     def _loop(self, stop: threading.Event) -> None:
         backoff = 5.0
-        while not stop.is_set():
-            try:
-                self.build()
-                assert self.scanner is not None
-                self.phase = "searching"
-                self._on_event("phase", {"phase": "searching"})
-                resolved = self.scanner.resolve_pending()
-                # Repaso de las recién resueltas: el servidor puede consolidar
-                # el cierre de una vela minutos después de publicarla.
-                # Repaso cada 5 ciclos: consultar el bróker cuesta una petición
-                # por señal y no hace falta repetirlo cada minuto.
-                self._cycles = getattr(self, "_cycles", 0) + 1
-                if self._cycles % 5 == 0:
-                    reconciled = self.scanner.reconcile_recent(minutes=25)
-                    if reconciled:
-                        self._on_event("reconcile", {"changed": len(reconciled)})
-                result = self.scanner.cycle()
-                if result.signal:
-                    self.phase = "result"
-                    self._on_event("phase", {"phase": "result"})
-                    self._await_resolution(
-                        int(result.signal["id"]), result.signal.get("entry_ts"), stop
+        try:
+            while not stop.is_set():
+                try:
+                    self.build()
+                    assert self.scanner is not None
+                    self.phase = "searching"
+                    self._on_event("phase", {"phase": "searching"})
+                    resolved = self.scanner.resolve_pending()
+                    # Repaso cada 5 ciclos: consultar al bróker cuesta una
+                    # petición por señal y no hace falta repetirlo cada minuto.
+                    self._cycles = getattr(self, "_cycles", 0) + 1
+                    if self._cycles % 5 == 0:
+                        reconciled = self.scanner.reconcile_recent(minutes=25)
+                        if reconciled:
+                            self._on_event("reconcile", {"changed": len(reconciled)})
+                    result = self.scanner.cycle()
+                    if result.signal:
+                        self.phase = "result"
+                        self._on_event("phase", {"phase": "result"})
+                        self._await_resolution(
+                            int(result.signal["id"]), result.signal.get("entry_ts"), stop
+                        )
+                    elif resolved:
+                        self._on_event("phase", {"phase": "idle", "reason": "resuelto"})
+                    backoff = 5.0
+                    self._wait_next_minute(stop)
+                except Exception as exc:  # noqa: BLE001 - el motor nunca muere
+                    if stop.is_set():
+                        # La excepción suele ser el corte por parada: no es error.
+                        break
+                    self.last_error = f"{type(exc).__name__}: {exc}"
+                    self.store.log_event(
+                        "engine_error",
+                        {"error": self.last_error, "trace": traceback.format_exc()[-2000:]},
                     )
-                elif resolved:
-                    self._on_event("phase", {"phase": "idle", "reason": "resuelto"})
-                backoff = 5.0
-                self._wait_next_minute(stop)
-            except Exception as exc:  # noqa: BLE001 - el motor nunca muere
-                self.last_error = f"{type(exc).__name__}: {exc}"
-                self.store.log_event("engine_error", {"error": self.last_error, "trace": traceback.format_exc()[-2000:]})
-                self._on_event("engine_error", {"error": self.last_error})
-                self.phase = "error"
-                self._sleep(backoff, stop)
-                backoff = min(120.0, backoff * 2)
+                    self._on_event("engine_error", {"error": self.last_error})
+                    self.phase = "error"
+                    self._sleep(backoff, stop)
+                    backoff = min(120.0, backoff * 2)
+        finally:
+            # El hilo terminó: la fase deja de ser "stopping"/"searching".
+            if stop.is_set():
+                self.phase = "stopped"
 
     def _await_resolution(
         self,

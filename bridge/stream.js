@@ -515,9 +515,23 @@ const PAGE_BOOTSTRAP = function bootstrap(config) {
   connect();
 };
 
+// Cookie de Cloudflare en el perfil persistente: si existe, el challenge debe
+// ceder rápido y no tiene sentido esperar 45 s.
+async function hasCfClearance(targetPage, domain) {
+  try {
+    const cookies = await targetPage.cookies(domain);
+    return cookies.some((c) => c.name === 'cf_clearance' && c.value);
+  } catch (error) {
+    return false;
+  }
+}
+
 async function waitForChallenge(targetPage, timeoutMs) {
-  const deadline = Date.now() + timeoutMs;
-  while (Date.now() < deadline) {
+  // Corta antes: una recarga a los 20 s y fin al agotar el tiempo (antes se
+  // esperaban 180 s por intento y cada reintento costaba minutos).
+  const start = Date.now();
+  let reloaded = false;
+  while (Date.now() - start < timeoutMs) {
     let title = '';
     try {
       title = await targetPage.title();
@@ -525,7 +539,14 @@ async function waitForChallenge(targetPage, timeoutMs) {
       title = '';
     }
     if (title && !CHALLENGE.test(title)) return title;
-    await sleep(1500);
+    if (!reloaded && Date.now() - start > 20000) {
+      reloaded = true;
+      log('challenge sin ceder a los 20 s: recargando una vez');
+      await targetPage
+        .reload({ waitUntil: 'domcontentloaded', timeout: 30000 })
+        .catch(() => {});
+    }
+    await sleep(1000);
   }
   return null;
 }
@@ -540,7 +561,9 @@ async function main() {
   const WebSocketServer = wsModule.WebSocketServer || wsModule.Server;
 
   fs.mkdirSync(PROFILE_ROOT, { recursive: true });
-  const userDataDir = path.join(PROFILE_ROOT, `stream-${Date.now()}`);
+  // Mismo perfil que usó el login: hereda las cookies de Cloudflare y evita
+  // repetir el challenge (antes cada proceso abría un Chromium nuevo).
+  const userDataDir = cfg.profile || path.join(PROFILE_ROOT, 'persistent');
   const launchArgs = [
     '--no-sandbox',
     '--disable-dev-shm-usage',
@@ -551,13 +574,26 @@ async function main() {
 
   log('lanzando Chromium headful (necesario para pasar Cloudflare)');
   try {
-    browser = await puppeteer.launch({
-      executablePath: chromiumPath(),
-      headless: false,
-      userDataDir,
-      args: launchArgs,
-      defaultViewport: null
-    });
+    const launch = () =>
+      puppeteer.launch({
+        executablePath: chromiumPath(),
+        headless: false,
+        userDataDir,
+        args: launchArgs,
+        defaultViewport: null
+      });
+    try {
+      browser = await launch();
+    } catch (error) {
+      const msg = String((error && error.message) || error);
+      if (/ERR_INVALID_AUTH_CREDENTIALS|auth/i.test(msg)) {
+        log('perfil incompatible con el proxy: se recrea');
+        try { fs.rmSync(userDataDir, { recursive: true, force: true }); } catch (e) {}
+        browser = await launch();
+      } else {
+        throw error;
+      }
+    }
   } catch (error) {
     log(`no se pudo lanzar Chromium: ${error.message || error}`);
     process.exit(EXIT_BROWSER_FAILED);
@@ -603,7 +639,9 @@ async function main() {
     log('no se pudo leer la IP de salida');
   }
   await page.goto('https://quotex.com/en/', { waitUntil: 'domcontentloaded', timeout: 120000 });
-  const title = await waitForChallenge(page, 180000);
+  const clearance = await hasCfClearance(page, 'https://quotex.com');
+  if (clearance) log('cf_clearance presente: el challenge debería ceder rápido');
+  const title = await waitForChallenge(page, clearance ? 15000 : 45000);
   if (!title) {
     log('Cloudflare no cedió: no se abre el WS');
     shutdown(EXIT_BROWSER_FAILED, 'cloudflare');

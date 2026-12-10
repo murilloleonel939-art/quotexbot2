@@ -13,11 +13,27 @@ import time
 from engine.service import EngineService
 
 
+class FakeSupervisor:
+    """Contrato mínimo del supervisor que usa el ciclo de vida del motor."""
+
+    def __init__(self) -> None:
+        self.cancelled = False
+
+    def cancel(self) -> None:
+        self.cancelled = True
+
+    def reset_cancel(self) -> None:
+        self.cancelled = False
+
+    def stop(self, keep_xvfb: bool = False) -> None:
+        pass
+
+
 def make_service() -> EngineService:
     """Servicio con bucle trivial y dependencias falsas (sin red ni Chromium)."""
     service = EngineService(cfg=object(), store=object())
     # `build()` sólo crea supervisor/scanner si están a None.
-    service.supervisor = object()
+    service.supervisor = FakeSupervisor()
     service.scanner = object()
     # Bucle mínimo: duerme hasta que le pidan parar.
     service._loop = lambda stop: stop.wait(30)

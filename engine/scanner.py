@@ -70,11 +70,15 @@ class Scanner:
         *,
         clock: Callable[[], float] = time.time,
         renderer: Callable[..., str] = chart_mod.render_signal_chart,
+        should_stop: Callable[[], bool] | None = None,
     ):
         self.cfg = cfg
         self.store = store
         self.market = market
         self.on_event = on_event or _noop
+        # Permite abortar el barrido al detener el motor: recorrer 20 activos
+        # contra el bróker puede tardar minutos y bloqueaba la parada.
+        self.should_stop = should_stop or (lambda: False)
         self.clock = clock
         self.renderer = renderer
 
@@ -121,6 +125,8 @@ class Scanner:
         scanned = 0
         total = len(instruments)
         for index, instrument in enumerate(instruments, start=1):
+            if self.should_stop():
+                break
             self.on_event(
                 "progress",
                 {"current": index, "total": total, "asset": instrument.symbol},

@@ -59,6 +59,10 @@ class BridgeSupervisor:
         self.log_path = log_path or (cfg.data_dir / "bridge.log")
         self.client: BridgeClient | None = None
         self._restart_lock = threading.RLock()
+        # Señal de cancelación: al detener el motor se setea para cortar login,
+        # reintentos y esperas. Sin esto el hilo quedaba atrapado minutos y el
+        # panel se quedaba en "Deteniendo…" para siempre.
+        self._cancel = threading.Event()
         self._stream: subprocess.Popen | None = None
         self._xvfb: subprocess.Popen | None = None
         self._login_proc: subprocess.Popen | None = None
@@ -125,9 +129,31 @@ class BridgeSupervisor:
             raise SupervisorError("node no está en PATH")
         return node
 
+    # --- cancelación ------------------------------------------------------
+    @property
+    def cancelled(self) -> bool:
+        return self._cancel.is_set()
+
+    def reset_cancel(self) -> None:
+        self._cancel.clear()
+
+    def cancel(self) -> None:
+        """Pide abortar cualquier operación en curso (login, reintentos, esperas)."""
+        self._cancel.set()
+
+    def _check_cancel(self) -> None:
+        if self._cancel.is_set():
+            raise SupervisorError("cancelado")
+
+    def _wait_cancel(self, seconds: float) -> None:
+        """Igual que `time.sleep`, pero despierta al instante si se cancela."""
+        if self._cancel.wait(max(0.0, seconds)):
+            raise SupervisorError("cancelado")
+
     # --- login ------------------------------------------------------------
     def login(self, timeout: float = 180.0) -> str:
         """Ejecuta bridge/login.js y devuelve el SSID extraído."""
+        self._check_cancel()
         self.ensure_display()
         if not self.cfg.has_credentials():
             raise SupervisorError("faltan credenciales del broker en config.yaml o entorno")
@@ -177,10 +203,19 @@ class BridgeSupervisor:
     def _start_stream(self, ssid: str) -> None:
         self.ensure_display()
         port = int(self.cfg.broker.get("bridge_port") or 8899)
+        # Perfil de Chromium que usó el login: el stream lo reutiliza para
+        # heredar las cookies de Cloudflare y no repetir el challenge.
+        profile = ""
+        try:
+            saved = json.loads((self.cfg.data_dir / "ssid.json").read_text(encoding="utf-8"))
+            profile = str(saved.get("profile") or "")
+        except (OSError, ValueError):
+            profile = ""
         payload = {
             "ssid": ssid,
             "port": port,
             "host": "127.0.0.1",
+            "profile": profile,
             "is_demo": int(self.cfg.broker.get("is_demo", 0)),
             "proxy": self.cfg.broker.get("proxy") or "",
             "proxy_user": self.cfg.broker.get("proxy_user") or "",
@@ -207,6 +242,7 @@ class BridgeSupervisor:
         deadline = time.time() + timeout
         client = BridgeClient(port=port, logger=self._log)
         while time.time() < deadline:
+            self._check_cancel()
             if self._stream is not None and self._stream.poll() is not None:
                 raise SupervisorError(f"el stream murió (exit {self._stream.returncode})")
             try:
@@ -220,7 +256,7 @@ class BridgeSupervisor:
                     return client
             except BridgeError:
                 client.close()
-            time.sleep(1.0)
+            self._wait_cancel(1.0)
         client.close()
         raise SupervisorError(f"el bridge no quedó listo en {timeout:.0f}s")
 
@@ -231,6 +267,7 @@ class BridgeSupervisor:
             ssid = self.store.get_ssid()
             last_error: Exception | None = None
             for attempt in range(1, attempts + 1):
+                self._check_cancel()
                 try:
                     if not ssid:
                         ssid = self.login()
@@ -238,6 +275,10 @@ class BridgeSupervisor:
                         self._start_stream(ssid)
                     return self.wait_ready()
                 except (SupervisorError, BridgeError) as exc:
+                    if self.cancelled:
+                        # Parada pedida: no seguir reintentando.
+                        self.stop()
+                        raise SupervisorError("cancelado") from exc
                     last_error = exc
                     self._log(f"bridge: intento {attempt}/{attempts} falló: {exc}")
                     # Sólo se pide login nuevo si el servidor RECHAZÓ la sesión.
@@ -246,7 +287,7 @@ class BridgeSupervisor:
                     if "reject" in str(exc).lower() or "unauthorized" in str(exc).lower():
                         ssid = ""
                     self.stop()
-                    time.sleep(min(30, 5 * attempt))
+                    self._wait_cancel(min(30, 5 * attempt))
             raise SupervisorError(f"bridge no disponible: {last_error}")
 
     def restart_stream(self, timeout: float = 240.0) -> BridgeClient:
