@@ -1,0 +1,100 @@
+"""Ciclo de vida del motor: detener y volver a arrancar.
+
+Regresión del síntoma real: pulsar «Detener motor» y enseguida «Arrancar motor»
+no arrancaba nada, porque `stop()` no esperaba al hilo y `start()` se negaba a
+crear otro mientras `running` seguía siendo True.
+"""
+
+from __future__ import annotations
+
+import threading
+
+from engine.service import EngineService
+
+
+def make_service() -> EngineService:
+    """Servicio con bucle trivial y dependencias falsas (sin red ni Chromium)."""
+    service = EngineService(cfg=object(), store=object())
+    # `build()` sólo crea supervisor/scanner si están a None.
+    service.supervisor = object()
+    service.scanner = object()
+    # Bucle mínimo: duerme hasta que le pidan parar.
+    service._loop = lambda stop: stop.wait(30)
+    return service
+
+
+def test_stop_espera_al_hilo_y_deja_de_estar_running():
+    service = make_service()
+    assert service.start() is True
+    assert service.running is True
+
+    assert service.stop() is True
+    # Sin join, `running` seguía True y el siguiente start no arrancaba.
+    assert service.running is False
+    assert service._thread is None
+
+
+def test_start_stop_start_arranca_de_nuevo():
+    service = make_service()
+    assert service.start() is True
+    assert service.stop() is True
+    assert service.start() is True
+    assert service.running is True
+    assert service.start_reason == ""
+    service.stop()
+
+
+def test_detener_arrancar_seguido_no_falla():
+    """El caso que reportó el usuario, repetido varias veces."""
+    service = make_service()
+    for _ in range(5):
+        assert service.start() is True
+        assert service.stop() is True
+        assert service.running is False
+
+
+def test_start_dos_veces_no_duplica_hilo():
+    service = make_service()
+    assert service.start() is True
+    primero = service._thread
+    assert service.start() is False
+    assert service.start_reason == "motor_ya_en_marcha"
+    assert service._thread is primero
+    service.stop()
+
+
+def test_cada_arranque_usa_un_evento_nuevo():
+    """Reutilizar el Event permitía que un hilo viejo viera el clear() del nuevo."""
+    service = make_service()
+    service.start()
+    evento_1 = service._stop
+    service.stop()
+    service.start()
+    evento_2 = service._stop
+    assert evento_1 is not evento_2
+    assert evento_2.is_set() is False
+    assert evento_1.is_set() is True
+    service.stop()
+
+
+def test_stop_sin_motor_devuelve_false():
+    service = make_service()
+    assert service.stop() is False
+    assert service.running is False
+
+
+def test_el_hilo_antiguo_no_revive_tras_parar():
+    """Un bucle que respeta su evento debe terminar al parar."""
+    service = make_service()
+    salidas: list[float] = []
+
+    def loop(stop: threading.Event) -> None:
+        while not stop.wait(0.05):
+            pass
+        salidas.append(1.0)
+
+    service._loop = loop
+    service.start()
+    service.stop()
+    assert salidas == [1.0]
+    assert service.running is False

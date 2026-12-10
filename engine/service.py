@@ -114,6 +114,9 @@ class EngineService:
     bridge_phase: str = "off"
     last_error: str | None = None
     started_at: float | None = None
+    # Motivo por el que el último `start()` no arrancó (para que la UI lo diga
+    # en vez de fingir éxito cuando responde `started: false`).
+    start_reason: str = ""
     _thread: threading.Thread | None = None
     _stop: threading.Event = field(default_factory=threading.Event)
     _lock: threading.Lock = field(default_factory=threading.Lock)
@@ -146,41 +149,60 @@ class EngineService:
 
     def start(self) -> bool:
         if self.running:
+            # Hay motor vivo: no se espera aquí (bloquearía la petición HTTP);
+            # `stop()` ya se encarga del join, así que este caso sólo ocurre si
+            # de verdad sigue en marcha.
+            self.start_reason = "motor_ya_en_marcha"
             return False
+        # Referencia a un hilo ya terminado: se limpia sin coste.
+        self._join_previous(timeout=2.0)
         self.build()
-        self._stop.clear()
+        # `Event` NUEVO por ejecución: reutilizar el mismo permitía que un hilo
+        # viejo viera el `clear()` del `start()` y siguiera trabajando.
+        self._stop = threading.Event()
+        self.start_reason = ""
         self.started_at = time.time()
-        self._thread = threading.Thread(target=self._loop, name="engine", daemon=True)
+        self._thread = threading.Thread(
+            target=self._loop, args=(self._stop,), name="engine", daemon=True
+        )
         self._thread.start()
         return True
 
     def stop(self) -> bool:
-        if not self.running:
-            return False
+        was_running = self.running or self._thread is not None
         self._stop.set()
         self.phase = "stopped"
-        return True
+        # Sin join, el hilo seguía vivo dentro de un `_sleep` y `running` mentía.
+        self._join_previous()
+        return was_running
+
+    def _join_previous(self, timeout: float = 15.0) -> None:
+        """Espera a que el hilo anterior termine y limpia la referencia."""
+        thread = self._thread
+        if thread is None:
+            return
+        if thread is not threading.current_thread() and thread.is_alive():
+            thread.join(timeout=timeout)
+        if not thread.is_alive():
+            self._thread = None
 
     def shutdown(self) -> None:
         self.stop()
-        if self._thread is not None:
-            self._thread.join(timeout=10)
-            self._thread = None
         if self.supervisor is not None:
             self.supervisor.stop()
 
     # --- bucle ------------------------------------------------------------
-    def _sleep(self, seconds: float) -> None:
-        self._stop.wait(max(0.0, seconds))
+    def _sleep(self, seconds: float, stop: threading.Event | None = None) -> None:
+        (stop or self._stop).wait(max(0.0, seconds))
 
-    def _wait_next_minute(self) -> None:
+    def _wait_next_minute(self, stop: threading.Event | None = None) -> None:
         interval = float(self.cfg.engine.get("scan_interval", 60) or 60)
         target = (time.time() // interval + 1) * interval
-        self._sleep(target - time.time())
+        self._sleep(target - time.time(), stop)
 
-    def _loop(self) -> None:
+    def _loop(self, stop: threading.Event) -> None:
         backoff = 5.0
-        while not self._stop.is_set():
+        while not stop.is_set():
             try:
                 self.build()
                 assert self.scanner is not None
@@ -200,23 +222,32 @@ class EngineService:
                 if result.signal:
                     self.phase = "result"
                     self._on_event("phase", {"phase": "result"})
-                    self._await_resolution(int(result.signal["id"]), result.signal.get("entry_ts"))
+                    self._await_resolution(
+                        int(result.signal["id"]), result.signal.get("entry_ts"), stop
+                    )
                 elif resolved:
                     self._on_event("phase", {"phase": "idle", "reason": "resuelto"})
                 backoff = 5.0
-                self._wait_next_minute()
+                self._wait_next_minute(stop)
             except Exception as exc:  # noqa: BLE001 - el motor nunca muere
                 self.last_error = f"{type(exc).__name__}: {exc}"
                 self.store.log_event("engine_error", {"error": self.last_error, "trace": traceback.format_exc()[-2000:]})
                 self._on_event("engine_error", {"error": self.last_error})
                 self.phase = "error"
-                self._sleep(backoff)
+                self._sleep(backoff, stop)
                 backoff = min(120.0, backoff * 2)
 
-    def _await_resolution(self, signal_id: int, entry_ts: Any, timeout: float = 240.0) -> None:
+    def _await_resolution(
+        self,
+        signal_id: int,
+        entry_ts: Any,
+        stop: threading.Event | None = None,
+        timeout: float = 240.0,
+    ) -> None:
+        stop = stop or self._stop
         deadline = time.time() + timeout
-        self._sleep(max(0.0, (float(entry_ts) + 62) - time.time()) if entry_ts else 62)
-        while time.time() < deadline and not self._stop.is_set():
+        self._sleep(max(0.0, (float(entry_ts) + 62) - time.time()) if entry_ts else 62, stop)
+        while time.time() < deadline and not stop.is_set():
             try:
                 assert self.scanner is not None
                 for updated in self.scanner.resolve_pending():
@@ -226,7 +257,7 @@ class EngineService:
                     return
             except Exception as exc:  # noqa: BLE001
                 self._on_event("resolve_error", {"error": str(exc)})
-            self._sleep(3)
+            self._sleep(3, stop)
 
     # --- estado -----------------------------------------------------------
     def status(self) -> dict[str, Any]:
@@ -237,6 +268,7 @@ class EngineService:
         return {
             "phase": self.phase,
             "running": self.running,
+            "start_reason": self.start_reason,
             "started_at": self.started_at,
             "asset": self.current_asset,
             "progress": self.progress,

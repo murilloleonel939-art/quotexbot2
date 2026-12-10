@@ -334,11 +334,26 @@
   }
 
   $("btn-start").addEventListener("click", () =>
-    withAction(() => api("/api/engine/start", { method: "POST" }), "Motor arrancado")
+    withAction(async () => {
+      const result = await api("/api/engine/start", { method: "POST" });
+      // Si no arrancó, decirlo con el motivo en vez de fingir éxito.
+      if (result && result.started === false) {
+        throw new Error(
+          "No se arrancó: " + (result.reason === "motor_ya_en_marcha"
+            ? "el motor anterior todavía está cerrándose, espera unos segundos"
+            : (result.reason || "motivo desconocido"))
+        );
+      }
+    }, "Motor arrancado")
   );
 
   $("btn-stop").addEventListener("click", () =>
-    withAction(() => api("/api/engine/stop", { method: "POST" }), "Motor detenido")
+    withAction(async () => {
+      const result = await api("/api/engine/stop", { method: "POST" });
+      if (result && result.stopped === false && result.running) {
+        throw new Error("El motor no se detuvo: sigue en marcha");
+      }
+    }, "Motor detenido")
   );
 
   $("btn-paper").addEventListener("click", () =>

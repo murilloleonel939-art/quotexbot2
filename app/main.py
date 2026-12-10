@@ -359,7 +359,13 @@ def create_app(
     @app.post("/api/engine/start")
     def engine_start() -> dict:
         started = service.start()
-        return {"ok": True, "started": started, "running": service.running}
+        return {
+            "ok": True,
+            "started": started,
+            "running": service.running,
+            # Cuando no arranca, la UI debe poder decir POR QUÉ.
+            "reason": service.start_reason,
+        }
 
     @app.post("/api/engine/stop")
     def engine_stop() -> dict:
