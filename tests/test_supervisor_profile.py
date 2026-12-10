@@ -90,3 +90,63 @@ def test_cancelacion_corta_reintentos():
 
     supervisor.reset_cancel()
     assert supervisor.cancelled is False
+
+
+def _cfg(tmp_path):
+    data = copy.deepcopy(DEFAULTS)
+    data["app"]["data_dir"] = str(tmp_path)
+    data["app"]["charts_dir"] = str(tmp_path / "charts")
+    return Config(data=data)
+
+
+def test_start_stream_con_perfil_vacio_usa_perfil_nuevo(tmp_path, monkeypatch):
+    """profile="" debe llegar vacío al script, que entonces crea un perfil nuevo."""
+    cfg = _cfg(tmp_path)
+    captured: dict = {}
+
+    def fake_popen(cmd, **kwargs):
+        captured["cmd"] = cmd
+        return _FakeProc()
+
+    monkeypatch.setattr(supervisor_mod.subprocess, "Popen", fake_popen)
+    supervisor = BridgeSupervisor(cfg, store=None)
+    monkeypatch.setattr(supervisor, "ensure_display", lambda: ":99")
+
+    supervisor._start_stream("SSID", profile="")
+
+    assert json.loads(captured["cmd"][3])["profile"] == ""
+
+
+def test_ensure_prueba_perfil_nuevo_tras_bloqueo_de_cloudflare(tmp_path, monkeypatch):
+    """Si Cloudflare bloquea el perfil persistente, el intento siguiente usa otro."""
+    from engine.supervisor import SupervisorError
+
+    cfg = _cfg(tmp_path)
+
+    class Store:
+        def get_ssid(self):
+            return "SSID"
+
+    supervisor = BridgeSupervisor(cfg, store=Store())
+    monkeypatch.setattr(supervisor, "ensure_display", lambda: ":99")
+    monkeypatch.setattr(supervisor, "_wait_cancel", lambda seconds: None)
+    monkeypatch.setattr(supervisor, "stop", lambda **kw: None)
+
+    perfiles: list = []
+    monkeypatch.setattr(
+        supervisor, "_start_stream", lambda ssid, profile=None: perfiles.append(profile)
+    )
+
+    intentos = {"n": 0}
+
+    def fake_wait_ready(timeout: float = 300.0):
+        intentos["n"] += 1
+        if intentos["n"] == 1:
+            raise SupervisorError("cloudflare no cedió")
+        return "cliente"
+
+    monkeypatch.setattr(supervisor, "wait_ready", fake_wait_ready)
+
+    assert supervisor.ensure() == "cliente"
+    assert perfiles[0] is None    # primero el persistente del login
+    assert perfiles[1] == ""      # después, perfil nuevo

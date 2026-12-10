@@ -92,7 +92,9 @@ async function main() {
   // Perfil PERSISTENTE: se reutiliza entre login y stream para que Cloudflare
   // só se pase una vez (antes cada proceso abría un Chromium nuevo y repetía
   // el challenge).
-  const userDataDir = args.profile || path.join(profileRoot, 'persistent');
+  // Perfil nuevo salvo que se pida uno concreto: un perfil con cookies
+  // caducadas hace que Cloudflare no ceda nunca.
+  const userDataDir = args.profile || path.join(profileRoot, `login-${Date.now()}`);
   const launchArgs = [
     '--no-sandbox',
     '--disable-dev-shm-usage',

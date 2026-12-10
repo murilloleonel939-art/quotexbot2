@@ -40,6 +40,8 @@ const WS_URL = process.env.QB_WS_URL || 'wss://ws2.quotex.com/socket.io/?EIO=3&t
 
 const EXIT_AUTH_FAILED = 3;
 const EXIT_BROWSER_FAILED = 4;
+// Challenge de Cloudflare sin ceder: el perfil puede estar contaminado.
+const EXIT_CLOUDFLARE = 5;
 
 const cfg = parseArgs(process.argv);
 const SSID = cfg.ssid || process.env.SSID || '';
@@ -563,7 +565,9 @@ async function main() {
   fs.mkdirSync(PROFILE_ROOT, { recursive: true });
   // Mismo perfil que usó el login: hereda las cookies de Cloudflare y evita
   // repetir el challenge (antes cada proceso abría un Chromium nuevo).
-  const userDataDir = cfg.profile || path.join(PROFILE_ROOT, 'persistent');
+  // Con `profile` vacío se usa un perfil NUEVO por proceso: es el modo en el
+  // que Cloudflare cede (un perfil con cf_clearance caducada lo bloquea).
+  const userDataDir = cfg.profile || path.join(PROFILE_ROOT, `stream-${Date.now()}`);
   const launchArgs = [
     '--no-sandbox',
     '--disable-dev-shm-usage',
@@ -644,7 +648,7 @@ async function main() {
   const title = await waitForChallenge(page, 45000);
   if (!title) {
     log('Cloudflare no cedió: no se abre el WS');
-    shutdown(EXIT_BROWSER_FAILED, 'cloudflare');
+    shutdown(EXIT_CLOUDFLARE, 'cloudflare');
     return;
   }
   log(`página lista: "${title}"`);

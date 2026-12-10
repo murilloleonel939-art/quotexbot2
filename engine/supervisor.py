@@ -37,6 +37,7 @@ STREAM_SCRIPT = BRIDGE_DIR / "stream.js"
 EXIT_AUTH_FAILED = 3
 EXIT_BROWSER_FAILED = 4
 
+CLOUDFLARE_EXIT_CODE = 5  # bridge/stream.js: challenge de Cloudflare sin ceder
 DISPLAY = os.environ.get("QB_DISPLAY", ":99")
 SCREEN = os.environ.get("QB_SCREEN", "1366x900x24")
 
@@ -59,6 +60,7 @@ class BridgeSupervisor:
         self.log_path = log_path or (cfg.data_dir / "bridge.log")
         self.client: BridgeClient | None = None
         self._restart_lock = threading.RLock()
+        self._fresh_profile = False
         # Señal de cancelación: al detener el motor se setea para cortar login,
         # reintentos y esperas. Sin esto el hilo quedaba atrapado minutos y el
         # panel se quedaba en "Deteniendo…" para siempre.
@@ -200,17 +202,22 @@ class BridgeSupervisor:
         return ssid
 
     # --- stream -----------------------------------------------------------
-    def _start_stream(self, ssid: str) -> None:
+    def _start_stream(self, ssid: str, profile: str | None = None) -> None:
         self.ensure_display()
         port = int(self.cfg.broker.get("bridge_port") or 8899)
         # Perfil de Chromium que usó el login: el stream lo reutiliza para
         # heredar las cookies de Cloudflare y no repetir el challenge.
-        profile = ""
-        try:
-            saved = json.loads((self.cfg.data_dir / "ssid.json").read_text(encoding="utf-8"))
-            profile = str(saved.get("profile") or "")
-        except (OSError, ValueError):
-            profile = ""
+        # `profile=None`  -> el que guardó el login (persistente).
+        # `profile=""`    -> perfil nuevo por proceso (cuando Cloudflare bloquea
+        #                    el persistente por cookies caducadas).
+        if profile is None:
+            try:
+                saved = json.loads(
+                    (self.cfg.data_dir / "ssid.json").read_text(encoding="utf-8")
+                )
+                profile = str(saved.get("profile") or "")
+            except (OSError, ValueError):
+                profile = ""
         payload = {
             "ssid": ssid,
             "port": port,
@@ -244,7 +251,10 @@ class BridgeSupervisor:
         while time.time() < deadline:
             self._check_cancel()
             if self._stream is not None and self._stream.poll() is not None:
-                raise SupervisorError(f"el stream murió (exit {self._stream.returncode})")
+                code = self._stream.returncode
+                if code == CLOUDFLARE_EXIT_CODE:
+                    raise SupervisorError("cloudflare no cedió")
+                raise SupervisorError(f"el stream murió (exit {code})")
             try:
                 if not client.connected:
                     client.connect(retries=1, delay=0)
@@ -272,7 +282,11 @@ class BridgeSupervisor:
                     if not ssid:
                         ssid = self.login()
                     if self._stream is None or self._stream.poll() is not None:
-                        self._start_stream(ssid)
+                        # Tras un fallo de Cloudflare se prueba con perfil NUEVO:
+                        # un perfil con cf_clearance caducada no cede nunca.
+                        self._start_stream(
+                            ssid, profile="" if self._fresh_profile else None
+                        )
                     return self.wait_ready()
                 except (SupervisorError, BridgeError) as exc:
                     if self.cancelled:
@@ -281,6 +295,13 @@ class BridgeSupervisor:
                         raise SupervisorError("cancelado") from exc
                     last_error = exc
                     self._log(f"bridge: intento {attempt}/{attempts} falló: {exc}")
+                    if "cloudflare" in str(exc).lower():
+                        # Alterna: persistente -> nuevo -> persistente ...
+                        self._fresh_profile = not self._fresh_profile
+                        self._log(
+                            "cloudflare bloqueó el perfil; el siguiente intento usará "
+                            + ("un perfil NUEVO" if self._fresh_profile else "el persistente")
+                        )
                     # Sólo se pide login nuevo si el servidor RECHAZÓ la sesión.
                     # Un fallo de arranque o de Cloudflare no invalida el SSID, y
                     # borrarlo forzaba un login (minutos) en cada reintento.
