@@ -20,6 +20,11 @@
  *
  * Tramas binarias de Quotex: primer byte 0x04 y el resto JSON UTF-8 (NO msgpack).
  *
+ * Sin navegador si se puede: antes de lanzar Chromium se intenta el WS directo
+ * desde Node con las cookies del perfil (`cf_clearance`) y cabeceras de
+ * navegador. Si alguien lo rechaza (403, cierre, 60 s sin `s_authorization`) se
+ * cae al camino de siempre: Chromium headful, que es el que hoy funciona.
+ *
  * Códigos de salida (contrato con engine/supervisor.py):
  *   0 = cierre limpio (SIGTERM) · 3 = autorización fallida (rehacer login)
  *   4 = navegador/Cloudflare no disponible
@@ -31,6 +36,8 @@
 const path = require('path');
 const fs = require('fs');
 const { load, chromiumPath, parseArgs, sleep } = require('./lib/deps');
+const { killChromiumForProfile } = require('./lib/procs');
+const { readCookieHeader } = require('./lib/cookies');
 
 const CHALLENGE = /just a moment|verification|attention required|checking your browser/i;
 const UA =
@@ -63,6 +70,8 @@ let shuttingDown = false;
 let authorized = false;
 let everAuthorized = false;
 let consecutiveFailures = 0;
+// WS directo (sin Chromium): cuando existe, los comandos salen por aquí.
+let directSession = null;
 let instruments = null;
 let instrumentsWaiters = [];
 const pendingCharts = new Map(); // asset -> {id, resolve, reject, timer}
@@ -73,10 +82,16 @@ const seenFrames = { text: 0, bin: 0, ticks: 0 };
 const liveTicks = new Map(); // asset -> [[ts, price], ...]
 const TICK_WINDOW_S = 900;
 const TICK_MAX = 20000;
+let profileInUse = '';
 
 function log(message) {
   console.log(`[stream] ${message}`);
 }
+
+process.on('exit', () => {
+  // Ningún Chromium del perfil debe sobrevivir al bridge.
+  if (profileInUse) killChromiumForProfile(profileInUse, { sync: true });
+});
 
 function sendToClients(payload) {
   if (!server) return;
@@ -112,12 +127,24 @@ async function shutdown(code, reason) {
     }
   }
   pendingCharts.clear();
+  if (directSession) {
+    try {
+      directSession.close();
+    } catch (error) {
+      /* noop */
+    }
+    directSession = null;
+  }
   if (browser) {
     try {
       await browser.close();
     } catch (error) {
       /* noop */
     }
+  }
+  if (profileInUse) {
+    const muertos = killChromiumForProfile(profileInUse);
+    if (muertos) log(`navegador cerrado (${muertos} proceso(s) del perfil)`);
   }
   process.exit(code);
 }
@@ -284,9 +311,17 @@ async function pageSend(command) {
   }
 }
 
+/** Canal de comandos: WS directo si está vivo; si no, la página de Chromium. */
+async function transportSend(command) {
+  if (directSession) {
+    return directSession.send(command.data);
+  }
+  return pageSend(command);
+}
+
 async function subscribe(asset, period) {
   if (!asset) return { ok: false, error: 'asset requerido' };
-  const result = await pageSend({ op: 'raw', data: `42["instruments/update",${JSON.stringify({ asset, period: period || DEFAULT_PERIOD })}]` });
+  const result = await transportSend({ op: 'raw', data: `42["instruments/update",${JSON.stringify({ asset, period: period || DEFAULT_PERIOD })}]` });
   return result;
 }
 
@@ -332,7 +367,7 @@ function requestChart(id, asset, period) {
 
     subscribe(asset, period || DEFAULT_PERIOD)
       .then(() =>
-        pageSend({
+        transportSend({
           op: 'raw',
           data: `42["chart_notification/get",${JSON.stringify({ asset, version: '1.0.0' })}]`
         })
@@ -524,6 +559,296 @@ const PAGE_BOOTSTRAP = function bootstrap(config) {
   connect();
 };
 
+// --- WS directo desde Node (sin Chromium) --------------------------------
+// Se prueba una sola vez al arrancar. Con `cf_clearance` del perfil y cabeceras
+// de navegador, si el servidor responde `s_authorization` ya no hace falta
+// Chromium. Si lo rechaza, se cae al camino de siempre (headful).
+
+function authFrame() {
+  return (
+    '42["authorization",' +
+    JSON.stringify({ session: SSID, isDemo: IS_DEMO, tournamentId: 0 }) +
+    ']'
+  );
+}
+
+function directHeaders(cookieHeader) {
+  const headers = {
+    'User-Agent': UA,
+    Origin: 'https://quotex.com',
+    'Accept-Language': 'en-US,en;q=0.9',
+    Accept: '*/*',
+    'Cache-Control': 'no-cache',
+    Pragma: 'no-cache'
+  };
+  if (cookieHeader) headers.Cookie = cookieHeader;
+  return headers;
+}
+
+/** Perfil con cookies más reciente (cuando Python manda `profile` vacío). */
+function newestProfileWithCookies(root) {
+  let best = '';
+  let bestTime = 0;
+  let entries = [];
+  try {
+    entries = fs.readdirSync(root, { withFileTypes: true });
+  } catch (error) {
+    return '';
+  }
+  for (const entry of entries) {
+    if (!entry.isDirectory()) continue;
+    const dir = path.join(root, entry.name);
+    const cookies = path.join(dir, 'Default', 'Cookies');
+    try {
+      const stat = fs.statSync(cookies);
+      if (stat.mtimeMs > bestTime) {
+        bestTime = stat.mtimeMs;
+        best = dir;
+      }
+    } catch (error) {
+      /* sin cookies */
+    }
+  }
+  return best;
+}
+
+function createDirectSession(cookieHeader) {
+  const wsModule = load('ws');
+  const WebSocket = wsModule.WebSocket || wsModule;
+  const state = {
+    ws: null,
+    live: false,
+    closed: false,
+    attempts: 0,
+    authSent: false,
+    authorizedOnce: false,
+    unauthorized: false,
+    heartbeat: null,
+    lastError: ''
+  };
+  let probeResolve = null;
+  let probeTimer = null;
+
+  const emit = (message) => {
+    try {
+      handlePageMessage(message);
+    } catch (error) {
+      log(`error procesando mensaje del WS directo: ${error}`);
+    }
+  };
+
+  const send = (data) => {
+    const socket = state.ws;
+    if (!socket || socket.readyState !== 1) return { ok: false, error: 'socket no abierto' };
+    try {
+      socket.send(data);
+      return { ok: true, len: String(data).length };
+    } catch (error) {
+      return { ok: false, error: String(error && error.message ? error.message : error) };
+    }
+  };
+
+  function finishProbe(ok, reason) {
+    if (reason && !state.lastError) state.lastError = reason;
+    state.probeSettled = true;
+    if (!probeResolve) return;
+    const resolve = probeResolve;
+    probeResolve = null;
+    if (probeTimer) {
+      clearTimeout(probeTimer);
+      probeTimer = null;
+    }
+    resolve(ok);
+  }
+
+  function handleText(text) {
+    if (text === '2') {
+      // Heartbeat del servidor en el otro sentido: se contesta igual.
+      send('3');
+      return;
+    }
+    if (text === '3') return; // pong de nuestro ping
+    if (text === '40') {
+      state.attempts = 0;
+      if (!state.authSent) {
+        state.authSent = true;
+        send(authFrame());
+      }
+      return;
+    }
+    if (text.startsWith('0')) return; // handshake engine.io
+    if (text.indexOf('s_authorization') !== -1) {
+      state.authorizedOnce = true;
+      finishProbe(true);
+      if (state.live) emit({ t: 'text', data: text });
+      return;
+    }
+    if (text.indexOf('unauthorized') !== -1 && !state.live) {
+      state.unauthorized = true;
+      finishProbe(false, `el servidor contestó: ${text.slice(0, 120)}`);
+      return;
+    }
+    if (state.live) emit({ t: 'text', data: text });
+  }
+
+  function connect() {
+    if (state.closed) return;
+    let socket = null;
+    try {
+      socket = new WebSocket(WS_URL, {
+        headers: directHeaders(cookieHeader),
+        handshakeTimeout: 15000
+      });
+    } catch (error) {
+      finishProbe(false, `no se pudo crear el WS: ${error.message || error}`);
+      return;
+    }
+    state.ws = socket;
+    state.authSent = false;
+
+    if (!state.heartbeat) {
+      // Mismo heartbeat que la página: `2` cada 20 s o el servidor cierra.
+      state.heartbeat = setInterval(() => {
+        const current = state.ws;
+        if (current && current.readyState === 1) {
+          try {
+            current.send('2');
+          } catch (error) {
+            /* cerrándose */
+          }
+        }
+      }, 20000);
+    }
+
+    socket.on('open', () => {
+      if (state.live) log('socket.io (directo): open');
+      send('40');
+    });
+    socket.on('unexpected-response', (request, response) => {
+      const status = response && response.statusCode;
+      const motivo = `HTTP ${status}`;
+      state.lastError = motivo;
+      log(`WS directo rechazado: ${motivo}`);
+      if (!state.live) {
+        finishProbe(false, motivo);
+        try {
+          request.destroy();
+        } catch (error) {
+          /* noop */
+        }
+      }
+    });
+    socket.on('error', (error) => {
+      state.lastError = String(error && error.message ? error.message : error);
+      if (!state.live) finishProbe(false, state.lastError);
+    });
+    socket.on('close', (code) => {
+      state.authSent = false;
+      state.attempts += 1;
+      if (state.live) {
+        emit({ t: 'close', code });
+        const delay = Math.min(30000, 1500 * Math.pow(2, Math.min(4, state.attempts - 1)));
+        setTimeout(connect, delay);
+      } else {
+        finishProbe(false, state.lastError || `socket cerrado (code ${code})`);
+      }
+    });
+    socket.on('message', (data, isBinary) => {
+      if (typeof data === 'string') {
+        handleText(data);
+        return;
+      }
+      const buffer = Buffer.isBuffer(data) ? data : Buffer.from(data);
+      if (!isBinary) {
+        handleText(buffer.toString('utf8'));
+        return;
+      }
+      if (buffer.length < 2) return;
+      if (buffer[0] !== 0x04) {
+        log(`trama binaria con prefijo inesperado: ${buffer[0]}`);
+        return;
+      }
+      emit({ t: 'frame', kind: 'bin', body: buffer.subarray(1).toString('utf8') });
+    });
+  }
+
+  state.open = () => {
+    state.probe = new Promise((resolve) => {
+      probeResolve = resolve;
+    });
+    connect();
+  };
+  state.waitAuthorized = (timeoutMs) =>
+    new Promise((resolve) => {
+      if (!state.probeSettled) {
+        probeTimer = setTimeout(() => {
+          finishProbe(false, `sin s_authorization en ${timeoutMs} ms`);
+        }, timeoutMs);
+      }
+      state.probe.then(resolve);
+    });
+  state.send = send;
+  state.goLive = () => {
+    state.live = true;
+  };
+  state.close = () => {
+    state.closed = true;
+    if (state.heartbeat) {
+      clearInterval(state.heartbeat);
+      state.heartbeat = null;
+    }
+    if (probeTimer) {
+      clearTimeout(probeTimer);
+      probeTimer = null;
+    }
+    finishProbe(false, state.lastError || 'cerrado');
+    const socket = state.ws;
+    state.ws = null;
+    if (!socket) return;
+    try {
+      socket.removeAllListeners();
+      // `terminate()` en CONNECTING emite un 'error' («WebSocket was closed
+      // before the connection was established») que llegaba a uncaughtException
+      // y mandaba el bridge a exit 4 antes del fallback. Por eso el error se
+      // silencia antes y se cierra con el método que no emite.
+      socket.on('error', () => {});
+      if (socket.readyState === 1) socket.terminate();
+      else if (socket.readyState === 0) socket.close();
+    } catch (error) {
+      /* noop */
+    }
+  };
+  return state;
+}
+
+/** Intenta el WS directo. Devuelve la sesión autorizada o `null` (hay fallback). */
+async function tryDirectWs() {
+  const profileDir = cfg.profile || newestProfileWithCookies(PROFILE_ROOT);
+  if (!profileDir) {
+    log('WS directo: no hay perfil con cookies; se omite');
+    return null;
+  }
+  const cookieHeader = readCookieHeader(profileDir, ['cf_clearance', '__cf_bm']);
+  if (!/cf_clearance=/.test(cookieHeader)) {
+    log('WS directo: el perfil no tiene cf_clearance; se omite');
+    return null;
+  }
+  log(`WS directo: probando sin Chromium (perfil ${path.basename(profileDir)})`);
+  const session = createDirectSession(cookieHeader);
+  session.open();
+  const ok = await session.waitAuthorized(AUTH_TIMEOUT_MS);
+  if (!ok) {
+    log(`WS directo no autorizó: ${session.lastError || 'sin s_authorization'}`);
+    session.close();
+    return null;
+  }
+  session.goLive();
+  // El `s_authorization` llegó durante la prueba y no se reenviará: se aplica
+  // ahora para que `status.authorized` sea true (si no, Python espera en vano).
+  handleTextFrame('s_authorization');
+  return session;
+}
+
 // Cookie de Cloudflare en el perfil persistente: si existe, el challenge debe
 // ceder rápido y no tiene sentido esperar 45 s.
 async function hasCfClearance(targetPage, domain) {
@@ -560,12 +885,43 @@ async function waitForChallenge(targetPage, timeoutMs) {
   return null;
 }
 
+function startLocalServer(WebSocketServer) {
+  server = new WebSocketServer({
+    host: HOST,
+    port: PORT,
+    // El motor Python puede tardar en contestar si está calculando; sin esto,
+    // `ws` cierra la conexión local por falta de pong.
+    perMessageDeflate: false
+  });
+  server.on('connection', (socket) => {
+    log('cliente local conectado');
+    socket.on('message', (raw) => {
+      handleCommand(socket, raw).catch((error) => log(`comando falló: ${error}`));
+    });
+    socket.on('error', () => {});
+  });
+  server.on('error', (error) => {
+    log(`servidor local falló: ${error.message || error}`);
+    shutdown(EXIT_BROWSER_FAILED, 'puerto ocupado');
+  });
+  log(`bridge escuchando en ws://${HOST}:${PORT}`);
+
+  // Watchdog sólo para el arranque: si nunca se autorizó, el SSID no vale y
+  // conviene que Python rehaga login. Si ya se autorizó una vez, las caídas las
+  // gestiona el contador de fallos consecutivos (no se mata el bridge sano).
+  setTimeout(() => {
+    if (!everAuthorized && !shuttingDown) {
+      log(`sin autorización tras ${AUTH_TIMEOUT_MS} ms: SSID inválido o caducado`);
+      shutdown(EXIT_AUTH_FAILED, 'auth timeout');
+    }
+  }, AUTH_TIMEOUT_MS);
+}
+
 async function main() {
   if (!SSID) {
     log('falta el SSID: hace falta un login previo');
     process.exit(EXIT_AUTH_FAILED);
   }
-  const puppeteer = load('puppeteer-core');
   const wsModule = load('ws');
   const WebSocketServer = wsModule.WebSocketServer || wsModule.Server;
 
@@ -575,6 +931,22 @@ async function main() {
   // Con `profile` vacío se usa un perfil NUEVO por proceso: es el modo en el
   // que Cloudflare cede (un perfil con cf_clearance caducada lo bloquea).
   const userDataDir = cfg.profile || path.join(PROFILE_ROOT, `stream-${Date.now()}`);
+  profileInUse = userDataDir;
+
+  // 1) Sin navegador: si el WS directo autoriza, no se abre Chromium.
+  directSession = await tryDirectWs();
+  if (directSession) {
+    log('sin Chromium: el WS directo quedó autorizado (navegador no abierto)');
+    startLocalServer(WebSocketServer);
+    return;
+  }
+  log('WS directo no sirvió: se usa Chromium headful (camino de siempre)');
+
+  // Nada de Chromium huérfanos del perfil antes de abrir el nuevo.
+  const huerfanos = killChromiumForProfile(userDataDir);
+  if (huerfanos) log(`cerrados ${huerfanos} proceso(s) Chromium huérfano(s)`);
+
+  const puppeteer = load('puppeteer-core');
   const launchArgs = [
     '--no-sandbox',
     '--disable-dev-shm-usage',
@@ -662,35 +1034,7 @@ async function main() {
 
   await page.evaluate(PAGE_BOOTSTRAP, { ssid: SSID, isDemo: IS_DEMO, url: WS_URL });
 
-  server = new WebSocketServer({
-    host: HOST,
-    port: PORT,
-    // El motor Python puede tardar en contestar si está calculando; sin esto,
-    // `ws` cierra la conexión local por falta de pong.
-    perMessageDeflate: false
-  });
-  server.on('connection', (socket) => {
-    log('cliente local conectado');
-    socket.on('message', (raw) => {
-      handleCommand(socket, raw).catch((error) => log(`comando falló: ${error}`));
-    });
-    socket.on('error', () => {});
-  });
-  server.on('error', (error) => {
-    log(`servidor local falló: ${error.message || error}`);
-    shutdown(EXIT_BROWSER_FAILED, 'puerto ocupado');
-  });
-  log(`bridge escuchando en ws://${HOST}:${PORT}`);
-
-  // Watchdog sólo para el arranque: si nunca se autorizó, el SSID no vale y
-  // conviene que Python rehaga login. Si ya se autorizó una vez, las caídas las
-  // gestiona el contador de fallos consecutivos (no se mata el bridge sano).
-  setTimeout(() => {
-    if (!everAuthorized && !shuttingDown) {
-      log(`sin autorización tras ${AUTH_TIMEOUT_MS} ms: SSID inválido o caducado`);
-      shutdown(EXIT_AUTH_FAILED, 'auth timeout');
-    }
-  }, AUTH_TIMEOUT_MS);
+  startLocalServer(WebSocketServer);
 }
 
 process.on('SIGTERM', () => shutdown(0, 'SIGTERM'));

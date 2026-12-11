@@ -20,11 +20,16 @@
  *
  * Salida: escribe `{"ssid": "...", "ts": ...}` en `out` y lo imprime en stdout.
  * Nunca imprime ni registra la contraseña.
+ *
+ * **Sin navegador colgado**: en cuanto hay SSID se cierra Chromium y se matan
+ * los procesos que queden de su perfil (`finally`), también si falla. A partir
+ * de ahí el stream pide por WebSocket; el navegador sólo vuelve si el SSID vence.
  */
 
 const fs = require('fs');
 const path = require('path');
 const { load, chromiumPath, parseArgs, sleep } = require('./lib/deps');
+const { killChromiumForProfile } = require('./lib/procs');
 
 const SIGN_IN_URL = process.env.QB_SIGNIN_URL || 'https://qxbroker.com/en/sign-in';
 const CHALLENGE = /just a moment|verification|attention required|checking your browser/i;
@@ -35,6 +40,17 @@ const UA =
 function log(message) {
   console.log(`[login] ${message}`);
 }
+
+// Código de salida que se aplicará al terminar (sin `process.exit`, que se
+// saltaba el `finally` y dejaba Chromium vivo).
+let exitCode = 0;
+// Perfil en uso, para el seguro de última hora al salir del proceso.
+let profileInUse = '';
+
+process.on('exit', () => {
+  // `process.exit()` en cualquier rama no puede dejar Chromium vivo.
+  if (profileInUse) killChromiumForProfile(profileInUse, { sync: true });
+});
 
 async function waitForChallenge(page, timeoutMs) {
   // Corta antes: si a los 20 s no cedió, se recarga una vez; si tampoco, se
@@ -95,6 +111,7 @@ async function main() {
   // Perfil nuevo salvo que se pida uno concreto: un perfil con cookies
   // caducadas hace que Cloudflare no ceda nunca.
   const userDataDir = args.profile || path.join(profileRoot, `login-${Date.now()}`);
+  profileInUse = userDataDir;
   const launchArgs = [
     '--no-sandbox',
     '--disable-dev-shm-usage',
@@ -203,7 +220,8 @@ async function main() {
     const title = await waitForChallenge(page, 45000);
     if (!title) {
       log(`Cloudflare no cedió; título actual: ${await page.title()}`);
-      process.exit(4);
+      exitCode = 4;
+      return;
     }
     log(`página lista: "${title}"`);
 
@@ -293,7 +311,8 @@ async function main() {
       }
       console.error(`no se pudo extraer el SSID (url final: ${finalUrl})`);
       await page.screenshot({ path: path.join(path.dirname(outPath), 'login-failed.png') }).catch(() => {});
-      process.exit(3);
+      exitCode = 3;
+      return;
     }
 
     fs.mkdirSync(path.dirname(outPath), { recursive: true });
@@ -305,9 +324,16 @@ async function main() {
     console.error(`login falló: ${error && error.message ? error.message : error}`);
     process.exitCode = 1;
   } finally {
+    // Obligatorio: con SSID o sin él no debe quedar ningún navegador abierto.
+    const cerrados = killChromiumForProfile(userDataDir);
     if (browser) {
       await browser.close().catch(() => {});
     }
+    const remanentes = killChromiumForProfile(userDataDir);
+    if (cerrados || remanentes) {
+      log(`navegador cerrado (${cerrados + remanentes} proceso(s) del perfil)`);
+    }
+    if (exitCode && !process.exitCode) process.exitCode = exitCode;
   }
 }
 

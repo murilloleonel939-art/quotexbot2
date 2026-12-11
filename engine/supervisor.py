@@ -10,6 +10,16 @@ levanta y lo vigila:
 3. Arranca `bridge/stream.js` con ese SSID y espera a que el WS local responda.
 4. Si el stream muere por `unauthorized` (exit code 3), rehace login y reintenta
    con backoff. Nunca martillea.
+
+Sobre el navegador: en cuanto hay SSID **no debe quedar ningún Chromium vivo**
+(sólo se pide por WebSocket). `login.js` cierra y mata lo suyo y, por si acaso,
+aquí se rematan los procesos huérfanos del perfil antes de abrir uno nuevo.
+
+Sobre Xvfb: es caro de levantar y barato de conservar, así que «Detener motor»
+**no** lo apaga (`stop()` -> `keep_xvfb=True`). Sólo el cierre definitivo del
+proceso (`shutdown()`) lo apaga. Un socket `/tmp/.X11-unix/X99` huérfano (Xvfb
+muerto) se borra antes de relanzar: creer que el display vive fue el fallo que
+dejaba `Missing X server to start the headful browser`.
 """
 
 from __future__ import annotations
@@ -47,6 +57,104 @@ class SupervisorError(RuntimeError):
     pass
 
 
+# --- procesos del sistema (sin `pgrep`: no existe en la imagen) -----------
+def _proc_cmdlines() -> list[tuple[int, list[str]]]:
+    """(pid, argv) de los procesos vivos, leídos de `/proc/*/cmdline`."""
+    out: list[tuple[int, list[str]]] = []
+    try:
+        entries = os.listdir("/proc")
+    except OSError:
+        return out
+    for entry in entries:
+        if not entry.isdigit():
+            continue
+        try:
+            with open(f"/proc/{entry}/cmdline", "rb") as handle:
+                raw = handle.read()
+        except OSError:
+            continue
+        if not raw:
+            continue
+        argv = [part.decode("utf-8", "replace") for part in raw.split(b"\0") if part]
+        if argv:
+            out.append((int(entry), argv))
+    return out
+
+
+def _send_signal(pid: int, sig: int) -> None:
+    """Punto único de envío de señales (las pruebas lo interceptan)."""
+    os.kill(pid, sig)
+
+
+def _pid_alive(pid: int) -> bool:
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    return True
+
+
+def _xvfb_alive(display: str) -> bool:
+    """¿Hay un proceso **Xvfb vivo** sirviendo `display`?
+
+    El socket `/tmp/.X11-unix/X99` sobrevive a la muerte de Xvfb: comprobarlo
+    sólo con `os.path.exists` hacía que Chromium arrancase contra un display
+    muerto (`Missing X server to start the headful browser`).
+    """
+    wanted = display if display.startswith(":") else f":{display}"
+    for _pid, argv in _proc_cmdlines():
+        if os.path.basename(argv[0]) != "Xvfb":
+            continue
+        if any(argument == wanted for argument in argv[1:]):
+            return True
+    return False
+
+
+def kill_chromium_processes(profile_root: Path | str) -> int:
+    """Mata los Chromium/Chrome cuyo perfil vive bajo `profile_root`.
+
+    No toca navegadores de otros perfiles. Devuelve cuántos procesos alcanzó.
+    """
+    root = str(Path(profile_root).resolve())
+    victims: list[int] = []
+    for pid, argv in _proc_cmdlines():
+        if pid == os.getpid():
+            continue
+        if "chrom" not in os.path.basename(argv[0]).lower():
+            continue
+        for argument in argv:
+            if not argument.startswith("--user-data-dir="):
+                continue
+            target = argument.split("=", 1)[1]
+            try:
+                resolved = str(Path(target).resolve())
+            except OSError:
+                resolved = target
+            if resolved == root or resolved.startswith(root + os.sep):
+                victims.append(pid)
+                break
+    for pid in victims:
+        try:
+            _send_signal(pid, signal.SIGTERM)
+        except OSError:
+            pass
+    if not victims:
+        return 0
+    # Margen corto para que salgan solos; los que se resistan, SIGKILL.
+    deadline = time.time() + 1.5
+    while time.time() < deadline and any(_pid_alive(pid) for pid in victims):
+        time.sleep(0.1)
+    for pid in victims:
+        if _pid_alive(pid):
+            try:
+                _send_signal(pid, signal.SIGKILL)
+            except OSError:
+                pass
+    return len(victims)
+
+
 class BridgeSupervisor:
     def __init__(
         self,
@@ -70,7 +178,8 @@ class BridgeSupervisor:
         self._xvfb: subprocess.Popen | None = None
         self._login_proc: subprocess.Popen | None = None
         self.log_path.parent.mkdir(parents=True, exist_ok=True)
-        atexit.register(self.stop)
+        # Al morir el proceso Python sí se apaga Xvfb; «Detener motor» no.
+        atexit.register(self.shutdown)
 
     # --- utilidades -------------------------------------------------------
     def _event(self, kind: str, data: dict | None = None) -> None:
@@ -101,12 +210,32 @@ class BridgeSupervisor:
                     self._log(f"{prefix}[{tag}] {line}")
 
     # --- display ----------------------------------------------------------
+    @staticmethod
+    def _display_socket_path(display: str) -> str:
+        return f"/tmp/.X11-unix/X{display.lstrip(':')}"
+
+    @staticmethod
+    def _socket_exists(path: str) -> bool:
+        return os.path.exists(path)
+
+    def _drop_stale_socket(self, path: str) -> None:
+        """Borra el socket de un Xvfb muerto: si no, parece que el display vive."""
+        try:
+            os.unlink(path)
+        except OSError:
+            return
+        self._log(f"Xvfb: socket huérfano borrado ({path})")
+
     def ensure_display(self) -> str:
         display = DISPLAY
-        socket_path = f"/tmp/.X11-unix/X{display.lstrip(':')}"
-        if os.path.exists(socket_path):
+        socket_path = self._display_socket_path(display)
+        # El socket NO prueba que Xvfb viva: sobrevive a su muerte y dejaba
+        # Chromium sin servidor X (exit 4 «Missing X server»).
+        if _xvfb_alive(display):
             os.environ["DISPLAY"] = display
             return display
+        if self._socket_exists(socket_path):
+            self._drop_stale_socket(socket_path)
         xvfb = shutil.which("Xvfb")
         if not xvfb:
             raise SupervisorError("Xvfb no está instalado: Chromium headful no puede arrancar")
@@ -117,10 +246,10 @@ class BridgeSupervisor:
             start_new_session=True,
         )
         for _ in range(40):
-            if os.path.exists(socket_path):
+            if self._socket_exists(socket_path):
                 break
             time.sleep(0.25)
-        if not os.path.exists(socket_path):
+        if not self._socket_exists(socket_path):
             raise SupervisorError(f"Xvfb no levantó en {display}")
         os.environ["DISPLAY"] = display
         self._log(f"Xvfb levantado en {display} ({SCREEN})")
@@ -154,6 +283,12 @@ class BridgeSupervisor:
             raise SupervisorError("cancelado")
 
     # --- login ------------------------------------------------------------
+    def _kill_orphan_browsers(self) -> None:
+        """Remata Chromium huérfanos del perfil antes de abrir uno nuevo."""
+        muertos = kill_chromium_processes(self.cfg.data_dir / "profiles")
+        if muertos:
+            self._log(f"navegador: {muertos} proceso(s) Chromium huérfano(s) cerrados")
+
     def login(self, timeout: float = 180.0) -> str:
         """Ejecuta bridge/login.js y devuelve el SSID extraído."""
         self._check_cancel()
@@ -174,15 +309,24 @@ class BridgeSupervisor:
         }
         self._log("login: arrancando Chromium headful bajo Xvfb…")
         self._event("bridge_phase", {"phase": "login"})
+        # Un Chromium previo con el mismo perfil rompe el arranque (perfil
+        # bloqueado) y deja procesos vivos: se limpia antes.
+        self._kill_orphan_browsers()
         env = dict(os.environ)
         env["DISPLAY"] = os.environ.get("DISPLAY", DISPLAY)
-        proc = subprocess.run(
-            [self._node(), str(LOGIN_SCRIPT), "--json", json.dumps(payload)],
-            capture_output=True,
-            text=True,
-            timeout=timeout,
-            env=env,
-        )
+        try:
+            proc = subprocess.run(
+                [self._node(), str(LOGIN_SCRIPT), "--json", json.dumps(payload)],
+                capture_output=True,
+                text=True,
+                timeout=timeout,
+                env=env,
+            )
+        finally:
+            # Con SSID o sin él, el navegador del login ya no hace falta.
+            # `login.js` lo cierra por su cuenta; esto cubre el caso en que lo
+            # maten a mitad (TimeoutExpired, SIGKILL) y queden hijos vivos.
+            self._kill_orphan_browsers()
         if proc.stdout:
             for line in proc.stdout.strip().splitlines()[-10:]:
                 self._log(f"login[out] {line}")
@@ -205,6 +349,8 @@ class BridgeSupervisor:
     # --- stream -----------------------------------------------------------
     def _start_stream(self, ssid: str, profile: str | None = None) -> None:
         self.ensure_display()
+        # Ningún navegador del perfil debe seguir vivo: el stream pide por WS.
+        self._kill_orphan_browsers()
         port = int(self.cfg.broker.get("bridge_port") or 8899)
         # Perfil de Chromium que usó el login: el stream lo reutiliza para
         # heredar las cookies de Cloudflare y no repetir el challenge.
@@ -346,7 +492,13 @@ class BridgeSupervisor:
         self.stop()
         return self.ensure()
 
-    def stop(self, keep_xvfb: bool = False) -> None:
+    def stop(self, keep_xvfb: bool = True) -> None:
+        """Para bridge/login y deja el display listo para el siguiente arranque.
+
+        Por defecto **no** apaga Xvfb: matarlo dejaba el socket huérfano y el
+        arranque siguiente fallaba con «Missing X server». El apagado definitivo
+        es `shutdown()`.
+        """
         names = ["_stream", "_login_proc"]
         if not keep_xvfb:
             names.append("_xvfb")
@@ -370,3 +522,7 @@ class BridgeSupervisor:
         if self.client is not None:
             self.client.close()
             self.client = None
+
+    def shutdown(self) -> None:
+        """Cierre definitivo del proceso: bridge cerrado y Xvfb apagado."""
+        self.stop(keep_xvfb=False)

@@ -217,7 +217,13 @@ class EngineService:
     def shutdown(self) -> None:
         self.stop()
         if self.supervisor is not None:
-            self.supervisor.stop()
+            # Cierre definitivo: aquí sí se apaga Xvfb. `stop()` lo conserva
+            # para que «Detener → Arrancar» no deje el display muerto.
+            closer = getattr(self.supervisor, "shutdown", None)
+            if callable(closer):
+                closer()
+            else:  # supervisores de prueba sin `shutdown()`
+                self.supervisor.stop(keep_xvfb=False)
 
     # --- bucle ------------------------------------------------------------
     def _sleep(self, seconds: float, stop: threading.Event | None = None) -> None:
