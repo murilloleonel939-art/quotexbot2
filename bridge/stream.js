@@ -37,6 +37,7 @@ const path = require('path');
 const fs = require('fs');
 const { load, chromiumPath, parseArgs, sleep } = require('./lib/deps');
 const { killChromiumForProfile } = require('./lib/procs');
+const { releaseProfileLocks } = require('./lib/profile');
 const { readCookieHeader } = require('./lib/cookies');
 
 const CHALLENGE = /just a moment|verification|attention required|checking your browser/i;
@@ -935,7 +936,7 @@ async function main() {
   // repetir el challenge (antes cada proceso abría un Chromium nuevo).
   // Con `profile` vacío se usa un perfil NUEVO por proceso: es el modo en el
   // que Cloudflare cede (un perfil con cf_clearance caducada lo bloquea).
-  const userDataDir = cfg.profile || path.join(PROFILE_ROOT, `stream-${Date.now()}`);
+  let userDataDir = cfg.profile || path.join(PROFILE_ROOT, `stream-${Date.now()}`);
   profileInUse = userDataDir;
 
   // 1) Sin navegador: si el WS directo autoriza, no se abre Chromium.
@@ -962,24 +963,43 @@ async function main() {
 
   log('lanzando Chromium headful (necesario para pasar Cloudflare)');
   try {
-    const launch = () =>
+    const nuevoPerfil = () => path.join(PROFILE_ROOT, `stream-${Date.now()}`);
+    const launch = (dir) =>
       puppeteer.launch({
         executablePath: chromiumPath(),
         headless: false,
-        userDataDir,
+        userDataDir: dir,
         args: launchArgs,
         defaultViewport: null
       });
+    // Al reconstruir el contenedor, el Chromium viejo deja `SingletonLock` en el
+    // volumen del perfil y el contenedor nuevo (otro hostname) lo lee como de
+    // "otra computadora": Code 21 y el stream moría con exit 4. Se libera antes
+    // de cada launch; si el lock es de este host y su PID vive, otro perfil.
+    const intentar = async () => {
+      const locks = releaseProfileLocks(userDataDir, { log });
+      if (locks.error) {
+        log(`${locks.error}: se usa un perfil nuevo`);
+        userDataDir = nuevoPerfil();
+        profileInUse = userDataDir;
+      }
+      browser = await launch(userDataDir);
+    };
     try {
-      browser = await launch();
+      await intentar();
     } catch (error) {
       const msg = String((error && error.message) || error);
       if (/ERR_INVALID_AUTH_CREDENTIALS|auth/i.test(msg)) {
         log('perfil incompatible con el proxy: se recrea');
         try { fs.rmSync(userDataDir, { recursive: true, force: true }); } catch (e) {}
-        browser = await launch();
+        await intentar();
       } else {
-        throw error;
+        // Sigue fallando tras liberar los locks: perfil nuevo (mismo patrón que
+        // el caso del proxy) en vez de morir con exit 4.
+        log(`el perfil no arranca (${msg.split('\n')[0]}): se usa un perfil nuevo`);
+        userDataDir = nuevoPerfil();
+        profileInUse = userDataDir;
+        browser = await launch(userDataDir);
       }
     }
   } catch (error) {

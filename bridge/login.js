@@ -30,6 +30,7 @@ const fs = require('fs');
 const path = require('path');
 const { load, chromiumPath, parseArgs, sleep } = require('./lib/deps');
 const { killChromiumForProfile } = require('./lib/procs');
+const { releaseProfileLocks } = require('./lib/profile');
 
 const SIGN_IN_URL = process.env.QB_SIGNIN_URL || 'https://qxbroker.com/en/sign-in';
 const CHALLENGE = /just a moment|verification|attention required|checking your browser/i;
@@ -110,7 +111,7 @@ async function main() {
   // el challenge).
   // Perfil nuevo salvo que se pida uno concreto: un perfil con cookies
   // caducadas hace que Cloudflare no ceda nunca.
-  const userDataDir = args.profile || path.join(profileRoot, `login-${Date.now()}`);
+  let userDataDir = args.profile || path.join(profileRoot, `login-${Date.now()}`);
   profileInUse = userDataDir;
   const launchArgs = [
     '--no-sandbox',
@@ -124,16 +125,32 @@ async function main() {
   let browser = null;
   let ssid = null;
   try {
-    const launch = () =>
+    // Perfil nuevo: sirve tanto para el reintento del proxy como para el perfil
+    // que quedó bloqueado por un Chromium muerto.
+    const nuevoPerfil = () => path.join(profileRoot, `login-${Date.now()}`);
+    const launch = (dir) =>
       puppeteer.launch({
         executablePath: chromiumPath(),
         headless: false,
-        userDataDir,
+        userDataDir: dir,
         args: launchArgs,
         defaultViewport: null
       });
+    // Un `SingletonLock` huérfano (contenedor reconstruido: otro hostname) hace
+    // que Chromium se niegue a arrancar con "The profile appears to be in use".
+    // Se libera justo antes de cada launch; si el lock es de este host y su PID
+    // sigue vivo, se usa otro perfil.
+    const intentar = async () => {
+      const locks = releaseProfileLocks(userDataDir, { log });
+      if (locks.error) {
+        log(`${locks.error}: se usa un perfil nuevo`);
+        userDataDir = nuevoPerfil();
+        profileInUse = userDataDir;
+      }
+      browser = await launch(userDataDir);
+    };
     try {
-      browser = await launch();
+      await intentar();
     } catch (error) {
       const msg = String((error && error.message) || error);
       if (/ERR_INVALID_AUTH_CREDENTIALS|auth/i.test(msg)) {
@@ -141,9 +158,14 @@ async function main() {
         // se reintenta una sola vez con perfil nuevo.
         log('perfil incompatible con el proxy: se recrea');
         try { fs.rmSync(userDataDir, { recursive: true, force: true }); } catch (e) {}
-        browser = await launch();
+        await intentar();
       } else {
-        throw error;
+        // Sigue sin arrancar tras liberar los locks: perfil nuevo en vez de
+        // morir aquí sin haberlo intentado.
+        log(`el perfil no arranca (${msg.split('\n')[0]}): se usa un perfil nuevo`);
+        userDataDir = nuevoPerfil();
+        profileInUse = userDataDir;
+        browser = await launch(userDataDir);
       }
     }
     const pages = await browser.pages();
