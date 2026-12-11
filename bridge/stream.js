@@ -205,9 +205,14 @@ function rememberTicks(asset, rows) {
   let added = 0;
   for (const row of rows) {
     if (!Array.isArray(row) || row.length < 2) continue;
-    const ts = typeof row[0] === 'number' ? row[0] : row[1];
-    const price = typeof row[1] === 'number' ? row[1] : row[2];
-    if (typeof ts !== 'number' || typeof price !== 'number') continue;
+    // El layout se decide por el tipo de row[0], no por row[1]: en el formato
+    // real ["EURUSD_otc", ts, price, dir] el precio también es un número, así
+    // que mirar row[1] guardaba [ts, ts] (el timestamp como precio) y corrompía
+    // la resolución de señales de engine/scanner.py.
+    const offset = typeof row[0] === 'number' ? 0 : 1;
+    const ts = row[offset];
+    const price = row[offset + 1];
+    if (!Number.isFinite(ts) || !Number.isFinite(price)) continue;
     buffer.push([ts, price]);
     added += 1;
   }
@@ -1037,14 +1042,21 @@ async function main() {
   startLocalServer(WebSocketServer);
 }
 
-process.on('SIGTERM', () => shutdown(0, 'SIGTERM'));
-process.on('SIGINT', () => shutdown(0, 'SIGINT'));
-process.on('uncaughtException', (error) => {
-  log(`excepción no capturada: ${error && error.stack ? error.stack : error}`);
-  shutdown(EXIT_BROWSER_FAILED, 'uncaughtException');
-});
+// El proceso se arranca siempre como `node bridge/stream.js` (engine/supervisor.py);
+// el `main()` sólo corre en ese caso, para que las pruebas puedan requerir el
+// archivo y usar `rememberTicks` sin levantar Chromium.
+if (require.main === module) {
+  process.on('SIGTERM', () => shutdown(0, 'SIGTERM'));
+  process.on('SIGINT', () => shutdown(0, 'SIGINT'));
+  process.on('uncaughtException', (error) => {
+    log(`excepción no capturada: ${error && error.stack ? error.stack : error}`);
+    shutdown(EXIT_BROWSER_FAILED, 'uncaughtException');
+  });
 
-main().catch((error) => {
-  log(`error fatal: ${error && error.stack ? error.stack : error}`);
-  shutdown(EXIT_BROWSER_FAILED, 'fatal');
-});
+  main().catch((error) => {
+    log(`error fatal: ${error && error.stack ? error.stack : error}`);
+    shutdown(EXIT_BROWSER_FAILED, 'fatal');
+  });
+}
+
+module.exports = { rememberTicks, liveTicks, TICK_WINDOW_S, TICK_MAX };
