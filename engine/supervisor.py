@@ -5,15 +5,15 @@ levanta y lo vigila:
 
 1. Asegura un display X (Xvfb) porque Chromium **headful** es obligatorio:
    headless muere en el desafío de Cloudflare (`qx/QX_ACCESO.md` §2).
-2. Si no hay SSID válido en SQLite, ejecuta `bridge/login.js` (headful, tipeo
-   real, Enter) y guarda el SSID devuelto.
+2. Si no hay SSID válido en SQLite, ejecuta `bridge/login_http.py` (HTTP con
+   `curl_cffi`, sin navegador) y guarda el SSID devuelto.
 3. Arranca `bridge/stream.js` con ese SSID y espera a que el WS local responda.
 4. Si el stream muere por `unauthorized` (exit code 3), rehace login y reintenta
    con backoff. Nunca martillea.
 
-Sobre el navegador: en cuanto hay SSID **no debe quedar ningún Chromium vivo**
-(sólo se pide por WebSocket). `login.js` cierra y mata lo suyo y, por si acaso,
-aquí se rematan los procesos huérfanos del perfil antes de abrir uno nuevo.
+Sobre el navegador: **Chrome es sólo para el WebSocket**. El login ya no abre
+Chromium (lo hace `bridge/login_http.py`), y antes de abrir uno nuevo aquí se
+rematan los procesos huérfanos del perfil.
 
 Sobre Xvfb: es caro de levantar y barato de conservar, así que «Detener motor»
 **no** lo apaga (`stop()` -> `keep_xvfb=True`). Sólo el cierre definitivo del
@@ -30,6 +30,7 @@ import os
 import shutil
 import signal
 import subprocess
+import sys
 import threading
 import time
 from pathlib import Path
@@ -40,12 +41,19 @@ from engine.config import Config
 
 ROOT = Path(__file__).resolve().parent.parent
 BRIDGE_DIR = ROOT / "bridge"
-LOGIN_SCRIPT = BRIDGE_DIR / "login.js"
+LOGIN_HTTP_SCRIPT = BRIDGE_DIR / "login_http.py"
+# `bridge/login.js` (login headful con Chromium) queda huérfano en el
+# repositorio: ya nadie lo ejecuta. No se borra porque el dueño pidió
+# conservarlo.
 STREAM_SCRIPT = BRIDGE_DIR / "stream.js"
 
 # Códigos de salida del stream (contrato con bridge/stream.js)
 EXIT_AUTH_FAILED = 3
 EXIT_BROWSER_FAILED = 4
+
+# Códigos de salida del login HTTP (contrato con bridge/login_http.py)
+LOGIN_EXIT_NETWORK = 2   # red/proxy: NO invalida el SSID guardado
+LOGIN_EXIT_AUTH = 3      # credenciales rechazadas o 2FA manual pendiente
 
 CLOUDFLARE_EXIT_CODE = 5  # bridge/stream.js: challenge de Cloudflare sin ceder
 AUTH_EXIT_CODE = 3        # bridge/stream.js: SSID inválido o caducado
@@ -261,6 +269,13 @@ class BridgeSupervisor:
             raise SupervisorError("node no está en PATH")
         return node
 
+    def _python(self) -> str:
+        """Intérprete para el login HTTP (el mismo que corre el motor)."""
+        python = os.environ.get("QB_PYTHON") or sys.executable or shutil.which("python3")
+        if not python:
+            raise SupervisorError("python3 no está disponible para el login HTTP")
+        return python
+
     # --- cancelación ------------------------------------------------------
     @property
     def cancelled(self) -> bool:
@@ -290,9 +305,8 @@ class BridgeSupervisor:
             self._log(f"navegador: {muertos} proceso(s) Chromium huérfano(s) cerrados")
 
     def login(self, timeout: float = 180.0) -> str:
-        """Ejecuta bridge/login.js y devuelve el SSID extraído."""
+        """Ejecuta `bridge/login_http.py` (HTTP, sin navegador) y devuelve el SSID."""
         self._check_cancel()
-        self.ensure_display()
         if not self.cfg.has_credentials():
             raise SupervisorError("faltan credenciales del broker en config.yaml o entorno")
         out_path = self.cfg.data_dir / "ssid.json"
@@ -303,38 +317,53 @@ class BridgeSupervisor:
             "proxy": self.cfg.broker.get("proxy") or "",
             "proxy_user": self.cfg.broker.get("proxy_user") or "",
             "proxy_pass": self.cfg.broker.get("proxy_pass") or "",
+            "impersonate": os.environ.get("QB_IMPERSONATE") or "",
+            # Sin variable, `null` deja que login_http use su UA por defecto
+            # (el mismo que bridge/stream.js) para que las cookies sirvan.
+            "user_agent": os.environ.get("QB_USER_AGENT"),
             "is_demo": int(self.cfg.broker.get("is_demo", 0)),
             "out": str(out_path),
-            "profile_root": str(self.cfg.data_dir / "profiles"),
         }
-        self._log("login: arrancando Chromium headful bajo Xvfb…")
+        self._log("login: POST HTTP con curl_cffi (sin navegador)…")
         self._event("bridge_phase", {"phase": "login"})
-        # Un Chromium previo con el mismo perfil rompe el arranque (perfil
-        # bloqueado) y deja procesos vivos: se limpia antes.
-        self._kill_orphan_browsers()
+        # Sin navegador no hay perfil que limpiar ni Xvfb que preparar: Chrome
+        # sólo se abre después, para el WebSocket.
         env = dict(os.environ)
-        env["DISPLAY"] = os.environ.get("DISPLAY", DISPLAY)
         try:
             proc = subprocess.run(
-                [self._node(), str(LOGIN_SCRIPT), "--json", json.dumps(payload)],
+                [self._python(), str(LOGIN_HTTP_SCRIPT), "--json", json.dumps(payload)],
                 capture_output=True,
                 text=True,
                 timeout=timeout,
                 env=env,
             )
-        finally:
-            # Con SSID o sin él, el navegador del login ya no hace falta.
-            # `login.js` lo cierra por su cuenta; esto cubre el caso en que lo
-            # maten a mitad (TimeoutExpired, SIGKILL) y queden hijos vivos.
-            self._kill_orphan_browsers()
+        except subprocess.TimeoutExpired as exc:
+            # Un cuelgue del login HTTP no dice nada sobre la validez del SSID.
+            raise SupervisorError(
+                f"el login HTTP no terminó en {timeout:.0f}s (red lenta o proxy colgado)"
+            ) from exc
         if proc.stdout:
             for line in proc.stdout.strip().splitlines()[-10:]:
                 self._log(f"login[out] {line}")
         if proc.stderr:
             for line in proc.stderr.strip().splitlines()[-10:]:
                 self._log(f"login[err] {line}")
+        if proc.returncode == LOGIN_EXIT_AUTH:
+            # Aquí el servidor sí rechazó la sesión (o pide 2FA manual): el SSID
+            # guardado no vale y `ensure()` puede pedir login otra vez.
+            raise SupervisorError(
+                f"login rechazado por Quotex (credenciales o 2FA manual); "
+                f"ver {self.log_path}"
+            )
         if proc.returncode != 0:
-            raise SupervisorError(f"login falló (exit {proc.returncode}); ver {self.log_path}")
+            # Red, proxy o respuesta rara: **no** se invalida el SSID guardado
+            # (`ensure()` descarta el SSID sólo con "rechaz"/"unauthorized"/
+            # "caduc" en el mensaje, y este mensaje no los lleva).
+            raise SupervisorError(
+                f"el login HTTP falló sin respuesta válida del servidor "
+                f"(exit {proc.returncode}): red o proxy; el SSID guardado se "
+                f"conserva; ver {self.log_path}"
+            )
         ssid = ""
         try:
             ssid = (json.loads(out_path.read_text(encoding="utf-8")) or {}).get("ssid", "")
@@ -352,24 +381,28 @@ class BridgeSupervisor:
         # Ningún navegador del perfil debe seguir vivo: el stream pide por WS.
         self._kill_orphan_browsers()
         port = int(self.cfg.broker.get("bridge_port") or 8899)
-        # Perfil de Chromium que usó el login: el stream lo reutiliza para
-        # heredar las cookies de Cloudflare y no repetir el challenge.
-        # `profile=None`  -> el que guardó el login (persistente).
-        # `profile=""`    -> perfil nuevo por proceso (cuando Cloudflare bloquea
-        #                    el persistente por cookies caducadas).
+        # Lo que dejó el login HTTP: cookies y user_agent para que Chromium abra
+        # el WS con la misma sesión, sin volver a pedir credenciales.
+        saved: dict = {}
+        try:
+            saved = json.loads((self.cfg.data_dir / "ssid.json").read_text(encoding="utf-8")) or {}
+        except (OSError, ValueError):
+            saved = {}
+        # Perfil de Chromium: sólo lo deja el login headful antiguo. Con el
+        # login HTTP viene vacío -> perfil nuevo por proceso, con las cookies
+        # inyectadas por el propio stream.
+        # `profile=None`  -> el que haya guardado en ssid.json.
+        # `profile=""`    -> perfil nuevo por proceso (lo pide `ensure()` cuando
+        #                    Cloudflare bloquea el persistente).
         if profile is None:
-            try:
-                saved = json.loads(
-                    (self.cfg.data_dir / "ssid.json").read_text(encoding="utf-8")
-                )
-                profile = str(saved.get("profile") or "")
-            except (OSError, ValueError):
-                profile = ""
+            profile = str(saved.get("profile") or "")
         payload = {
             "ssid": ssid,
             "port": port,
             "host": "127.0.0.1",
             "profile": profile,
+            "cookies": saved.get("cookies") or [],
+            "user_agent": saved.get("user_agent") or "",
             "is_demo": int(self.cfg.broker.get("is_demo", 0)),
             "proxy": self.cfg.broker.get("proxy") or "",
             "proxy_user": self.cfg.broker.get("proxy_user") or "",

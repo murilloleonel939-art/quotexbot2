@@ -162,10 +162,13 @@ def test_limpieza_de_chromium_mata_solo_los_del_perfil(tmp_path, monkeypatch):
     assert [pid for pid, _sig in senales] == [111]
 
 
-def test_login_cierra_chromium_al_terminar(tmp_path, monkeypatch):
-    """El navegador del login se mata al salir, con éxito o con error."""
+def test_login_http_no_abre_ni_barre_chromium(tmp_path, monkeypatch):
+    """El login ya no usa navegador: Chrome sólo se abre para el WebSocket.
+
+    Antes este caso comprobaba que `login.js` mataba su Chromium al salir; con
+    el login HTTP (`bridge/login_http.py`) no hay navegador que matar.
+    """
     supervisor = _supervisor(tmp_path)
-    monkeypatch.setattr(supervisor, "ensure_display", lambda: ":99")
 
     out_path = supervisor.cfg.data_dir / "ssid.json"
 
@@ -190,7 +193,7 @@ def test_login_cierra_chromium_al_terminar(tmp_path, monkeypatch):
 
     assert supervisor.login() == "SSID_NUEVO"
     assert store.ssid == "SSID_NUEVO"
-    assert muertes, "debía matar los Chromium del perfil al terminar el login"
+    assert muertes == [], "el login HTTP no debe barrer navegadores"
 
 
 def test_start_stream_mata_chromium_huerfano_antes_de_lanzar(tmp_path, monkeypatch):

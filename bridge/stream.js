@@ -20,9 +20,14 @@
  *
  * Tramas binarias de Quotex: primer byte 0x04 y el resto JSON UTF-8 (NO msgpack).
  *
- * Sólo hay un camino: Chromium headful. El WS directo desde Node con cookies
- * del perfil (`cf_clearance`) se probó y Cloudflare lo rechazaba siempre con
- * HTTP 403, así que se retiró en vez de dejarlo como rama muerta.
+ * Chrome es **sólo** para el WebSocket: la sesión la obtiene el login HTTP
+ * (`bridge/login_http.py`, `curl_cffi`), que deja en `ssid.json` el token, las
+ * cookies y el user_agent. Aquí se inyectan antes de navegar; si con ellas
+ * Cloudflare cede, nadie escribe credenciales en el navegador.
+ *
+ * El WS directo desde Node con cookies del perfil (`cf_clearance`) se probó y
+ * Cloudflare lo rechazaba siempre con HTTP 403, así que se retiró en vez de
+ * dejarlo como rama muerta.
  *
  * Códigos de salida (contrato con engine/supervisor.py):
  *   0 = cierre limpio (SIGTERM) · 3 = autorización fallida (rehacer login)
@@ -39,8 +44,7 @@ const { killChromiumForProfile } = require('./lib/procs');
 const { releaseProfileLocks } = require('./lib/profile');
 
 const CHALLENGE = /just a moment|verification|attention required|checking your browser/i;
-const UA =
-  process.env.QB_USER_AGENT ||
+const DEFAULT_UA =
   'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/151.0.0.0 Safari/537.36';
 const WS_URL = process.env.QB_WS_URL || 'wss://ws2.quotex.com/socket.io/?EIO=3&transport=websocket';
 
@@ -50,6 +54,12 @@ const EXIT_BROWSER_FAILED = 4;
 const EXIT_CLOUDFLARE = 5;
 
 const cfg = parseArgs(process.argv);
+// UA del login HTTP: si Chromium presenta otro distinto, la cookie
+// `cf_clearance` no vale y vuelve el challenge. Se puede forzar por entorno.
+const UA = cfg.userAgent || process.env.QB_USER_AGENT || DEFAULT_UA;
+// Cookies que dejó el login HTTP (`bridge/login_http.py`). Con ellas Chromium
+// entra directo al WS sin que nadie escriba usuario y contraseña.
+const COOKIES = Array.isArray(cfg.cookies) ? cfg.cookies : [];
 const SSID = cfg.ssid || process.env.SSID || '';
 const PORT = Number(cfg.port || process.env.QB_BRIDGE_PORT || 8899);
 const HOST = cfg.host || '127.0.0.1';
@@ -556,6 +566,53 @@ async function hasCfClearance(targetPage, domain) {
   }
 }
 
+/**
+ * Inyecta en Chromium las cookies que dejó el login HTTP, antes de navegar.
+ *
+ * Ésas son `{name, value, domain}`; `path` y `url` se completan aquí porque
+ * Puppeteer necesita que la cookie tenga ámbito. Si Cloudflare vuelve a
+ * desafiar, el flujo de espera/reintento de `waitForChallenge` no cambia: esto
+ * sólo evita que haya que abrir el formulario de login en el navegador.
+ */
+async function injectCookies(browserHandle, targetPage, cookies) {
+  const list = (Array.isArray(cookies) ? cookies : [])
+    .filter(
+      (cookie) =>
+        cookie && typeof cookie.name === 'string' && cookie.name && typeof cookie.value === 'string'
+    )
+    .map((cookie) => ({
+      name: cookie.name,
+      value: cookie.value,
+      domain: cookie.domain || '.quotex.com',
+      path: cookie.path || '/'
+    }));
+  if (!list.length) {
+    log('sin cookies del login HTTP: se navega sin sesión previa');
+    return 0;
+  }
+  // puppeteer-core >= 23 quitó `page.setCookie`: las cookies van por el
+  // navegador (contexto por defecto). Con `page.setCookie` se detecta la
+  // versión vieja en vez de fallar en silencio.
+  const setCookie =
+    browserHandle && typeof browserHandle.setCookie === 'function'
+      ? browserHandle.setCookie.bind(browserHandle)
+      : typeof targetPage.setCookie === 'function'
+        ? targetPage.setCookie.bind(targetPage)
+        : null;
+  if (!setCookie) {
+    log('esta versión de puppeteer no expone setCookie: se sigue sin cookies');
+    return 0;
+  }
+  try {
+    await setCookie(...list);
+  } catch (error) {
+    log(`no se pudieron inyectar las cookies: ${error.message || error}`);
+    return 0;
+  }
+  log(`cookies del login HTTP inyectadas: ${list.length}`);
+  return list.length;
+}
+
 async function waitForChallenge(targetPage, timeoutMs) {
   // Corta antes: una recarga a los 20 s y fin al agotar el tiempo (antes se
   // esperaban 180 s por intento y cada reintento costaba minutos).
@@ -713,6 +770,9 @@ async function main() {
     if (!shuttingDown) shutdown(EXIT_BROWSER_FAILED, 'página cerrada');
   });
 
+  // Chrome sólo para el WS: la sesión viene del login HTTP, no de rellenar el
+  // formulario en el navegador.
+  await injectCookies(browser, page, COOKIES);
   log('abriendo quotex.com para pasar Cloudflare');
   try {
     const ipRes = await page.evaluate(async () => {

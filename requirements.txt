@@ -7,6 +7,8 @@ numpy>=1.26
 Pillow>=10.0
 websockets>=12.0
 httpx>=0.27
+# Login HTTP de Quotex con fingerprint de navegador (bridge/login_http.py).
+curl_cffi>=0.7
 
 # Dev / tests (pytest no viene instalado por defecto en el entorno)
 pytest>=8.0
