@@ -15,12 +15,13 @@ import threading
 import time
 import traceback
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Any, Callable
 
 from engine import risk as risk_mod
 from engine.bridge_client import BridgeError
 from engine.scanner import Scanner
-from engine.supervisor import BridgeSupervisor
+from engine.supervisor import BridgeSupervisor, kill_chromium_processes
 
 
 class EventBus:
@@ -199,10 +200,41 @@ class EngineService:
             self.supervisor.cancel()
         # Sin join, el hilo seguía vivo dentro de un `_sleep` y `running` mentía.
         self._join_previous()
+        # Cerrar el bridge es obligatorio al detener: sin esto el login/stream
+        # seguían corriendo y dejaban un Chromium vivo consumiendo CPU con el
+        # motor parado (se acumulaban hasta que el OOM mataba el contenedor).
+        self._stop_bridge()
+        # Chromium del perfil que no cayera con el `killpg` del bridge.
+        self._kill_profile_browsers()
         # Si el hilo sigue trabajando (p. ej. esperando al bridge), no se puede
         # decir "detenido": se informa "deteniendo" y el arranque esperará.
         self.phase = "stopping" if self.running else "stopped"
         return was_running
+
+    def _stop_bridge(self) -> None:
+        """Apaga stream/login del bridge **conservando Xvfb**.
+
+        Se llama aunque el hilo del motor no haya muerto: el stream se mata
+        igual. Xvfb se conserva porque matarlo dejaba el socket X11 huérfano y
+        el arranque siguiente fallaba con «Missing X server»; sólo `shutdown()`
+        lo apaga.
+        """
+        if self.supervisor is None:
+            return
+        try:
+            self.supervisor.stop(keep_xvfb=True)
+        except Exception as exc:  # noqa: BLE001 - un fallo aquí no deja stop a medias
+            self.last_error = f"supervisor.stop: {type(exc).__name__}: {exc}"
+
+    def _kill_profile_browsers(self) -> None:
+        """Remata los Chromium del perfil que el `killpg` no alcance."""
+        try:
+            data_dir = getattr(self.cfg, "data_dir", None)
+            if not data_dir:
+                return
+            kill_chromium_processes(Path(data_dir) / "profiles")
+        except Exception:  # noqa: BLE001 - jamás romper la parada por el barrido
+            pass
 
     def _join_previous(self, timeout: float = 15.0) -> None:
         """Espera a que el hilo anterior termine y limpia la referencia."""

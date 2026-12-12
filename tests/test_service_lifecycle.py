@@ -16,8 +16,10 @@ from engine.service import EngineService
 class FakeSupervisor:
     """Contrato mínimo del supervisor que usa el ciclo de vida del motor."""
 
-    def __init__(self) -> None:
+    def __init__(self, fail_stop: bool = False) -> None:
         self.cancelled = False
+        self.stop_calls: list[bool] = []
+        self.fail_stop = fail_stop
 
     def cancel(self) -> None:
         self.cancelled = True
@@ -26,14 +28,16 @@ class FakeSupervisor:
         self.cancelled = False
 
     def stop(self, keep_xvfb: bool = False) -> None:
-        pass
+        self.stop_calls.append(keep_xvfb)
+        if self.fail_stop:
+            raise RuntimeError("supervisor roto")
 
 
-def make_service() -> EngineService:
+def make_service(fail_stop: bool = False) -> EngineService:
     """Servicio con bucle trivial y dependencias falsas (sin red ni Chromium)."""
     service = EngineService(cfg=object(), store=object())
     # `build()` sólo crea supervisor/scanner si están a None.
-    service.supervisor = FakeSupervisor()
+    service.supervisor = FakeSupervisor(fail_stop=fail_stop)
     service.scanner = object()
     # Bucle mínimo: duerme hasta que le pidan parar.
     service._loop = lambda stop: stop.wait(30)
@@ -160,3 +164,47 @@ def test_arrancar_limpia_el_estado_detenido():
     service.start()
     assert service.phase == "idle"
     service.stop()
+
+
+def test_stop_apaga_el_bridge_conservando_xvfb():
+    """Al Detener se para el bridge: sin esto quedaba un Chromium vivo.
+
+    `keep_xvfb=True` es obligatorio: apagar Xvfb dejaba el socket X11 huérfano
+    y el arranque siguiente fallaba con «Missing X server».
+    """
+    service = make_service()
+    assert service.start() is True
+
+    assert service.stop() is True
+
+    assert service.supervisor.stop_calls == [True]
+    assert service.supervisor.stop_calls.count(True) == 1
+
+
+def test_stop_no_propaga_si_el_supervisor_falla():
+    """Un fallo del supervisor no deja `stop()` a medias ni rompe la fase."""
+    service = make_service(fail_stop=True)
+    assert service.start() is True
+
+    # No debe lanzar: el hilo y la fase ya quedaron cerrados.
+    assert service.stop() is True
+
+    assert service.supervisor.stop_calls == [True]
+    assert service.running is False
+    assert service._thread is None
+    assert service.phase == "stopped"
+    # El fallo se reporta, no se traga en silencio.
+    assert "RuntimeError" in (service.last_error or "")
+
+
+def test_shutdown_pide_apagar_xvfb():
+    """El cierre definitivo sí apaga Xvfb (`keep_xvfb=False`)."""
+    service = make_service()
+    assert service.start() is True
+
+    service.shutdown()
+
+    # `stop()` conserva Xvfb; `shutdown()` además lo apaga.
+    assert True in service.supervisor.stop_calls
+    assert service.supervisor.stop_calls[-1] is False
+    assert service.running is False
