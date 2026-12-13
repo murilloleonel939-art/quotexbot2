@@ -193,3 +193,39 @@ def render_signal_chart(
 def chart_filename(asset: str, ts: float) -> str:
     safe = "".join(ch if ch.isalnum() or ch in "-_." else "_" for ch in asset)
     return f"chart_{safe}_{int(ts)}.png"
+
+
+def prune_charts(charts_dir, max_age_seconds: float = 3 * 3600, now: float | None = None) -> int:
+    """Borra los PNG de señales más viejos que `max_age_seconds`.
+
+    Cada señal deja un PNG de ~150 KB y no había nada que los borrara: `charts/`
+    crecía hasta llenar el disco del servidor. Los gráficos son sólo evidencia
+    visual de las últimas horas, así que se purgan pasadas 3 h.
+
+    Sólo se tocan ficheros `chart_*.png` del directorio (nada de subdirectorios
+    ni otros ficheros) y un fallo por fichero no aborta el barrido: es limpieza
+    de fondo, no debe romper el ciclo del motor. Devuelve cuántos borró.
+    """
+    import time
+
+    now = time.time() if now is None else float(now)
+    cutoff = now - float(max_age_seconds)
+    try:
+        names = os.listdir(charts_dir)
+    except OSError:  # directorio inexistente o sin permisos: nada que hacer
+        return 0
+    deleted = 0
+    for name in names:
+        if not (name.startswith("chart_") and name.endswith(".png")):
+            continue
+        path = os.path.join(charts_dir, name)
+        try:
+            if not os.path.isfile(path):
+                continue
+            if os.path.getmtime(path) > cutoff:
+                continue
+            os.remove(path)
+        except OSError:
+            continue
+        deleted += 1
+    return deleted

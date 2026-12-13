@@ -90,11 +90,29 @@ reales** (`recon/gsig*.json`): 50/50 con tolerancia 0.02.
 
 **La señal es para la vela siguiente** y llega con antelación (~60 s). El
 resultado se marca `WIN` / `LOSS` / `DOJI`. La entrada y el cierre se toman de la
-**misma fuente** — ticks si el minuto está completo, si no velas del servidor — y
-después hay **reconciliación** por consolidación tardía del servidor.
+**misma fuente** — ticks en vivo del bridge si el minuto está completo, si no
+velas del servidor — y después hay **reconciliación** por consolidación tardía
+del servidor.
 
-**G1**: si la entrada pierde, se dobla en la vela siguiente. El ciclo se cierra
-como `WIN`, `WIN_GALE` o `LOSS`, nunca por la entrada intermedia.
+**Una operación a la vez**: mientras haya una señal `pending` el motor **no
+barre ni emite** (fase `waiting`); al resolverla vuelve a barrer. Así la
+martingala llega a ser la operación accionable en vez de quedar tapada por una
+señal recién emitida.
+
+La resolución usa los **ticks en vivo del bridge** (~1 s de retraso) en cuanto la
+vela cierra; el margen `resolve_grace` (8 s) queda sólo para las velas del
+servidor, que llegan 3-5 min tarde. El buffer del bridge entrega los ticks como
+`[ts, price]` (dos campos) y `engine/candles.py` los acepta igual que los de 3 y
+4 campos.
+
+**G1**: si la entrada pierde, se dobla sobre la **entrada base**
+(`entry_amount · martingale_multiplier`) y entra en la vela siguiente; si la
+resolución llega más de 15 s después del inicio de esa vela, salta a la
+siguiente vela alineada al minuto con >= 5 s de antelación y se registra
+`gale_delayed`. El importe de la señal de análisis es **siempre** la entrada
+base: la escalera la lleva sólo la G1. El ciclo se cierra como `WIN`,
+`WIN_GALE` o `LOSS`, nunca por la entrada intermedia; con `martingale_levels: 1`
+no hay G2 y un fallo de la G1 cierra el ciclo como `LOSS`.
 
 ## Operación y estabilidad
 
@@ -107,6 +125,8 @@ Lo que se arregló en los últimos días y está cubierto por pruebas:
 | Socket X huérfano / perfil bloqueado | Si el socket quedó de un Xvfb muerto o el perfil tiene un `SingletonLock` de otro host o de un PID muerto, se limpia y se relanza. [comprobado] |
 | Corte del enlace Python↔bridge | Se resuelve **reconectando** (~1 s), sin relanzar Chromium ni repetir el login. [comprobado] |
 | Sesión rechazada por el servidor | Se rehace el login. El SSID sólo se descarta cuando el rechazo es **explícito**. [comprobado] |
+| Operación pendiente | **Una a la vez**: con una señal `pending` no se emite otra; el motor espera su resultado (G1 incluida) antes de volver a barrer. |
+| PNG de `charts/` | Se purgan automáticamente pasadas **3 h** (`chart.prune_charts`); la limpieza corre al arrancar y como mucho cada 10 min, y registra `charts_pruned`. |
 
 ## Arranque
 

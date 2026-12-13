@@ -47,11 +47,15 @@ def test_evaluate_default_paper_and_amount():
     assert decision.level == 0
 
 
-def test_evaluate_applies_martingale_after_loss():
+def test_evaluate_does_not_double_amount_after_loss():
+    """El barrido emite siempre la entrada base: la escalera la lleva la G1."""
     today = [{"status": "resolved", "outcome": "LOSS", "amount": 1.0}]
     decision = risk.evaluate(_cfg(entry_amount=1.0, martingale=True, martingale_levels=2), today)
+    # `level` sigue siendo informativo (pérdidas consecutivas)…
     assert decision.level == 1
-    assert decision.amount == 2.0
+    # …pero el importe no se dobla aquí: doblarlo marcaba la señal de análisis
+    # como G1 y la G1 real volvía a doblar sobre ese importe (4x).
+    assert decision.amount == 1.0
 
 
 def test_evaluate_ignores_martingale_when_disabled():

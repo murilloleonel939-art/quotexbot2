@@ -3,6 +3,8 @@
 Reglas del spec (§4.5) y del esquema real observado (§8):
 
 * Martingala: `entry * multiplicador^nivel`, máximo de niveles configurable.
+  El nivel es **informativo**: el importe del barrido es siempre la entrada base
+  (`entry_amount`). El doblado lo aplica únicamente la G1, que es otra fila.
 * Cortes: meta diaria, stop-loss diario y máximo de operaciones por día.
 * Modo papel por defecto; real exige `risk.mode: real` **y** `risk.allow_real`
   **y** confirmación en la UI (`armed`).
@@ -86,11 +88,18 @@ def evaluate(
     *,
     now: float | None = None,
 ) -> RiskDecision:
-    """Decide si se puede emitir otra operación y con qué importe."""
+    """Decide si se puede emitir otra operación y con qué importe.
+
+    El importe de una señal de barrido es **siempre** `risk.entry_amount`: el
+    doblado de la martingala lo hace `Scanner._apply_martingale` sobre la fila de
+    la G1. Devolver aquí el importe doblado marcaba la señal de análisis como G1
+    y la G1 real volvía a doblar sobre ese importe (4x), saltándose
+    `martingale_levels`. `level` se mantiene como dato informativo (pérdidas
+    consecutivas acotadas por `martingale_levels`).
+    """
     risk = cfg.risk
     mode = str(risk.get("mode", "paper")).lower()
     entry_amount = float(risk.get("entry_amount", 1.0) or 0.0)
-    multiplier = float(risk.get("martingale_multiplier", 2.0) or 1.0)
     levels = int(risk.get("martingale_levels", 1) or 0)
     levels = max(0, min(levels, MAX_MARTINGALE_LEVELS))
     max_ops = int(risk.get("max_ops_per_day", 0) or 0)
@@ -106,7 +115,7 @@ def evaluate(
     level = 0
     if risk.get("martingale", True):
         level = martingale_level(outcomes, levels)
-    amount = amount_for_level(entry_amount, level, multiplier)
+    amount = entry_amount
 
     reason = "ok"
     allowed = True

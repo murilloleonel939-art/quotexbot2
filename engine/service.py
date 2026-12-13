@@ -4,6 +4,9 @@ Estados de fase (los mismos del original, `ARQUITECTURA_REVERSO.md` §7):
 
     idle → searching → analyzing → confirming → result → idle
 
+y `waiting` mientras hay una operación pendiente: no se emite otra hasta que se
+resuelva (la G1 incluida).
+
 El hilo es independiente de FastAPI; cuando algo falla se registra y se
 reintenta con espera creciente, nunca se cae el proceso.
 """
@@ -19,9 +22,14 @@ from pathlib import Path
 from typing import Any, Callable
 
 from engine import risk as risk_mod
+from engine import chart as chart_mod
 from engine.bridge_client import BridgeError
 from engine.scanner import Scanner
 from engine.supervisor import BridgeSupervisor, kill_chromium_processes
+
+# Cada cuánto se repasa `charts/` en busca de PNG caducados (3 h de vida).
+PRUNE_INTERVAL = 600.0
+CHART_MAX_AGE = 3 * 3600
 
 
 class EventBus:
@@ -124,6 +132,8 @@ class EngineService:
     _thread: threading.Thread | None = None
     _stop: threading.Event = field(default_factory=threading.Event)
     _lock: threading.Lock = field(default_factory=threading.Lock)
+    # Última purga de `charts/`: se hace al arrancar y luego cada PRUNE_INTERVAL.
+    _last_prune: float = 0.0
 
     # --- eventos ----------------------------------------------------------
     def _on_event(self, kind: str, data: dict) -> None:
@@ -273,6 +283,9 @@ class EngineService:
                 try:
                     self.build()
                     assert self.scanner is not None
+                    # Iteración viva: la espera creciente es sólo para errores.
+                    backoff = 5.0
+                    self._prune_charts()
                     self.phase = "searching"
                     self._on_event("phase", {"phase": "searching"})
                     resolved = self.scanner.resolve_pending()
@@ -283,16 +296,26 @@ class EngineService:
                         reconciled = self.scanner.reconcile_recent(minutes=25)
                         if reconciled:
                             self._on_event("reconcile", {"changed": len(reconciled)})
+                    # Con una operación pendiente no se emite otra: se espera a
+                    # su resultado (la G1 incluida) antes de volver a barrer.
+                    if self.store.pending_signals():
+                        self.phase = "waiting"
+                        self._on_event(
+                            "phase", {"phase": "waiting", "reason": "operacion_pendiente"}
+                        )
+                        self._await_pending(stop)
+                        continue
                     result = self.scanner.cycle()
                     if result.signal:
                         self.phase = "result"
                         self._on_event("phase", {"phase": "result"})
-                        self._await_resolution(
-                            int(result.signal["id"]), result.signal.get("entry_ts"), stop
-                        )
+                        # Se espera al resultado (y a la G1) aquí: así deja de
+                        # haber dos lógicas de espera y el ciclo no se pisa con
+                        # una señal nueva mientras la anterior sigue abierta.
+                        self._await_pending(stop)
+                        continue
                     elif resolved:
                         self._on_event("phase", {"phase": "idle", "reason": "resuelto"})
-                    backoff = 5.0
                     self._wait_next_minute(stop)
                 except Exception as exc:  # noqa: BLE001 - el motor nunca muere
                     if stop.is_set():
@@ -312,27 +335,49 @@ class EngineService:
             if stop.is_set():
                 self.phase = "stopped"
 
-    def _await_resolution(
-        self,
-        signal_id: int,
-        entry_ts: Any,
-        stop: threading.Event | None = None,
-        timeout: float = 240.0,
-    ) -> None:
+    def _await_pending(self, stop: threading.Event | None = None, timeout: float = 1800.0) -> None:
+        """Espera a que no quede ninguna operación pendiente.
+
+        Se resuelve la pendiente y, si sigue abierta, se reintenta cada 2 s. Antes
+        se esperaba sólo al último id emitido, así que la G1 (que es otra fila)
+        podía tardar minutos en resolverse mientras el bucle ya barría de nuevo.
+        """
         stop = stop or self._stop
         deadline = time.time() + timeout
-        self._sleep(max(0.0, (float(entry_ts) + 62) - time.time()) if entry_ts else 62, stop)
-        while time.time() < deadline and not stop.is_set():
+        pending = self.store.pending_signals()
+        if pending:
+            # Primera espera: hasta que cierre la vela más próxima. Sondear el
+            # bróker cada 2 s durante un minuto entero es gastar peticiones.
+            period = float(self.cfg.engine.get("timeframe", 60) or 60)
+            next_entry = min(float(p.get("entry_ts") or 0.0) for p in pending)
+            target = next_entry + period + 1 - time.time()
+            self._sleep(min(max(0.0, target), max(0.0, deadline - time.time())), stop)
+        while not stop.is_set() and time.time() < deadline:
+            if not self.store.pending_signals():
+                return
             try:
                 assert self.scanner is not None
-                for updated in self.scanner.resolve_pending():
-                    if int(updated["id"]) == signal_id:
-                        return
-                if (self.store.get_signal(signal_id) or {}).get("status") == "resolved":
-                    return
-            except Exception as exc:  # noqa: BLE001
+                self.scanner.resolve_pending()
+            except Exception as exc:  # noqa: BLE001 - se reintenta; el motor no cae
                 self._on_event("resolve_error", {"error": str(exc)})
-            self._sleep(3, stop)
+            if not self.store.pending_signals():
+                return
+            self._sleep(2.0, stop)
+
+    def _prune_charts(self) -> None:
+        """Purga los PNG caducados de `charts/` (sin purga llenaban el disco)."""
+        now = time.time()
+        if self._last_prune and now - self._last_prune < PRUNE_INTERVAL:
+            return
+        self._last_prune = now
+        try:
+            deleted = chart_mod.prune_charts(self.cfg.charts_dir, max_age_seconds=CHART_MAX_AGE)
+        except Exception as exc:  # noqa: BLE001 - la limpieza no rompe el ciclo
+            self.last_error = f"prune_charts: {type(exc).__name__}: {exc}"
+            return
+        if deleted > 0:
+            self.store.log_event("charts_pruned", {"deleted": deleted})
+            self._on_event("charts_pruned", {"deleted": deleted})
 
     # --- estado -----------------------------------------------------------
     def status(self) -> dict[str, Any]:

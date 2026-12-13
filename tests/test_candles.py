@@ -74,6 +74,34 @@ def test_rebuild_from_ticks_accepts_asset_prefixed_ticks():
     assert built[60]["close"] == 6.0
 
 
+def test_rebuild_from_ticks_accepts_two_element_live_ticks():
+    """El buffer en vivo del bridge entrega `[ts, price]`; antes se descartaba."""
+    history = [[60.1, 10.0], [61.0, 10.6], [119.9, 10.2], [120.5, 9.8]]
+    built = mod.rebuild_from_ticks(history)
+    assert sorted(built) == [60, 120]
+    assert built[60]["open"] == 10.0
+    assert built[60]["close"] == 10.2
+    assert built[60]["volume"] == 3
+    assert built[120]["open"] == 9.8
+
+
+@pytest.mark.parametrize(
+    "tick,expected",
+    [
+        ([60.5, 1.23], 60.5),                        # [ts, price] (bridge)
+        ([60.5, 1.23, 1], 60.5),                     # [ts, price, dir]
+        (["USDEGP_otc", 60.5, 1.23, 0], 60.5),       # [asset, ts, price, dir]
+        ([], None),
+        ([1], None),
+        ("x", None),
+        (None, None),
+        (["basura", "no_num", 1.0, 0], None),        # tick corrupto: no revienta
+    ],
+)
+def test_tick_time_accepts_every_format(tick, expected):
+    assert mod.tick_time(tick) == expected
+
+
 def test_rebuild_from_ticks_ignores_garbage():
     built = mod.rebuild_from_ticks([[1], "x", None, [60.0, 1.0, 1]])
     assert list(built) == [60]

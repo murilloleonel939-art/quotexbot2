@@ -16,6 +16,7 @@
     analyzing: "Analizando activos…",
     confirming: "Confirmando candidato…",
     result: "Señal emitida · esperando resultado",
+    waiting: "Esperando el resultado de la operación pendiente",
     stopping: "Deteniendo… (esperando a que termine el ciclo)",
     stopped: "Motor detenido",
     error: "Error (reintentando)",

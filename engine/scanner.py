@@ -9,7 +9,8 @@ Un ciclo:
    guarda de sanidad; empate → mayor confirmación.
 4. Emitir la señal: fila en SQLite + PNG, precio de entrada = cierre de la
    última vela cerrada, entrada en la vela siguiente.
-5. Resolver el resultado comparando el cierre de la vela de entrada.
+5. Resolver el resultado comparando el cierre de la vela de entrada. Mientras
+   una operación siga sin resolver **no se emite otra**: una operación a la vez.
 
 En modo papel no se envía **ninguna** orden al broker (el adaptador de
 ejecución real no está implementado: ver `engine/risk.can_trade_real`).
@@ -30,6 +31,12 @@ from engine import scorer
 from engine.market import Instrument, parse_instruments, select_assets
 
 Event = Callable[[str, dict], None]
+
+# Cuántos segundos se acepta entrar en la vela siguiente a la del padre. El
+# resultado no se conoce hasta que esa vela cierra, así que la G1 nace siempre
+# con la vela ya empezada; estos 15 s de margen son los que se dan de cortesía
+# antes de considerar que la entrada llega tarde.
+GALE_MAX_LATE = 15
 
 
 def _noop(kind: str, data: dict) -> None:  # pragma: no cover - por defecto
@@ -151,6 +158,22 @@ class Scanner:
 
     # --- ciclo ------------------------------------------------------------
     def cycle(self) -> CycleResult:
+        # Una operación a la vez. Antes se emitía una señal nueva cada minuto
+        # aunque hubiera una pendiente: la G1 se creaba pero nunca era la
+        # operación accionable (siempre había una recién emitida por encima), y
+        # el ciclo quedaba abierto con la martingala sin ejecutar.
+        pending = self.store.pending_signals()
+        if pending:
+            self.on_event(
+                "phase",
+                {
+                    "phase": "waiting",
+                    "reason": "operacion_pendiente",
+                    "asset": pending[0].get("asset"),
+                },
+            )
+            return CycleResult(emitted=False, scanned=0, reason="operacion_pendiente")
+
         self.on_event("phase", {"phase": "searching"})
         instruments = self.assets()
         if not instruments:
@@ -237,8 +260,14 @@ class Scanner:
             "entry_ts": entry_ts,
             "entry_time": entry_time,
             "chart_path": chart_name,
-            "level": decision.level,
-            "amount": decision.amount,
+            # El barrido emite SIEMPRE la entrada base: la escalera de martingala
+            # la lleva sólo la G1 (`_apply_martingale`). Si se grabara aquí el
+            # nivel de `risk.evaluate` (que cuenta las pérdidas consecutivas de
+            # toda la sesión), tras LOSS+LOSS la siguiente señal nacería marcada
+            # G1 al doble y la G1 real volvería a doblar (4x), saltándose
+            # `martingale_levels`.
+            "level": 0,
+            "amount": float(self.cfg.risk.get("entry_amount", 1.0) or 1.0),
             "status": "pending",
             "mode": decision.mode,
             "reason": f"payout={asset.payout:g}",
@@ -280,7 +309,10 @@ class Scanner:
         resolved: list[dict] = []
         for signal in self.store.pending_signals():
             entry_ts = signal.get("entry_ts")
-            if not entry_ts or now < float(entry_ts) + period + grace:
+            # La vela de la operación tiene que haber cerrado (+1 s para no leer
+            # un cierre todavía parcial). El margen `resolve_grace` se aplica más
+            # abajo y SÓLO cuando hay que esperar a las velas del servidor.
+            if not entry_ts or now < float(entry_ts) + period + 1:
                 continue
             try:
                 payload = self.market.chart(signal["asset"], period)
@@ -301,21 +333,18 @@ class Scanner:
             if live:
                 history = list(live) + list(history)
             ticks = candles_mod.rebuild_from_ticks(history)
-            last_tick_ts = max(
-                (float(t[0]) for t in history if isinstance(t, (list, tuple)) and t),
-                default=0.0,
-            )
+            # `tick_time` acepta los ticks de 2 elementos `[ts, price]` del
+            # buffer en vivo del bridge (antes se descartaban) y también los de
+            # 3/4 con el activo delante, donde `float(t[0])` no era el timestamp.
+            tick_times = [
+                ts for ts in (candles_mod.tick_time(t) for t in history) if ts is not None
+            ]
+            last_tick_ts = max(tick_times, default=0.0)
             # Último tick DENTRO de la vela de la operación. Que existan ticks
             # posteriores no basta: pueden pertenecer ya al minuto siguiente y
             # la vela quedaría a medias (su "cierre" sería un tick intermedio).
             last_in_candle = max(
-                (
-                    float(t[0])
-                    for t in history
-                    if isinstance(t, (list, tuple))
-                    and t
-                    and int(float(t[0]) // period * period) == int(entry_ts)
-                ),
+                (ts for ts in tick_times if int(ts // period * period) == int(entry_ts)),
                 default=0.0,
             )
             server_by_from: dict[int, dict] = {c["from"]: c for c in series}
@@ -329,6 +358,12 @@ class Scanner:
                 last_tick_ts > float(entry_ts) + period
                 and last_in_candle >= float(entry_ts) + period - 6
             )
+            # Con los ticks en vivo cubriendo el minuto se resuelve en cuanto
+            # cierra la vela. El margen `resolve_grace` sólo hace falta para la
+            # fuente servidor: ahí sí puede venir un cierre parcial, y esperar
+            # 8 s de más dejaba a la G1 naciendo con su vela ya empezada.
+            if not ticks_ready and now < float(entry_ts) + period + grace:
+                continue
             candle = None
             prev = None
             source = ""
@@ -372,7 +407,10 @@ class Scanner:
                     "outcome": result,
                     "entry": entry_ref,
                     "exit": candle["close"],
-                    "source": "server" if int(entry_ts) in server_by_from else "ticks",
+                    # La fuente real de la vela, no dónde apareció el minuto: con
+                    # ticks completos el servidor también puede tener esa vela (a
+                    # medias) y el log mentía sobre el origen del resultado.
+                    "source": source,
                 },
             )
             self.on_event("outcome", updated)
@@ -409,15 +447,37 @@ class Scanner:
             return
 
         levels = int(self.cfg.risk.get("martingale_levels", 0) or 0)
-        if not self.cfg.risk.get("martingale", False) or levels < 1:
+        # `level + 1` es el nivel de la G1 que se va a crear: con
+        # `martingale_levels: 1` sólo cabe una martingala y el ciclo se cierra.
+        if not self.cfg.risk.get("martingale", False) or levels < 1 or level + 1 > levels:
             self.store.set_cycle_outcome(signal_id, "LOSS")
             self.on_event("cycle_closed", {"id": signal_id, "cycle": "LOSS"})
             return
 
         multiplier = float(self.cfg.risk.get("martingale_multiplier", 2.0) or 2.0)
-        amount = float(signal.get("amount") or self.cfg.risk.get("entry_amount", 1.0) or 1.0)
+        # El importe se calcula desde la entrada BASE y el nivel, no desde el
+        # importe del padre: el padre pudo grabarse ya doblado y la G1 volvería
+        # a doblar (4x en lugar de 2x).
+        entry_amount = float(self.cfg.risk.get("entry_amount", 1.0) or 1.0)
+        amount = round(entry_amount * multiplier ** (level + 1), 2)
+
+        # Vela de la G1: la siguiente a la del padre. El resultado se conoce al
+        # cerrar su vela, así que la G1 nace con esa vela ya empezada; se acepta
+        # mientras no hayan pasado más de `GALE_MAX_LATE` segundos de su inicio.
+        # Si la resolución llega más tarde (lo normal cuando hay que esperar a las
+        # velas del servidor), se salta a la siguiente alineada al minuto con al
+        # menos 5 s de antelación, en vez de operar sobre una vela en curso.
+        now = self.clock()
+        parent_entry = float(signal["entry_ts"])
+        gale_entry_ts = int(parent_entry) + 60
+        delayed = now > gale_entry_ts + GALE_MAX_LATE
+        if delayed:
+            gale_entry_ts, _ = candles_mod.next_entry_ts(None, now)
+            if gale_entry_ts - now < 5:
+                gale_entry_ts += 60
+        entry_time = time.strftime("%H:%M", time.gmtime(gale_entry_ts))
         gale = {
-            "created_at": self.clock(),
+            "created_at": now,
             "asset": signal["asset"],
             "display": signal.get("display"),
             "direction": signal["direction"],
@@ -431,11 +491,11 @@ class Scanner:
             "adx_ok": signal.get("adx_ok"),
             "rsi_ok": signal.get("rsi_ok"),
             "entry_price": None,
-            "entry_ts": int(signal["entry_ts"]) + 60,
-            "entry_time": signal.get("entry_time"),
+            "entry_ts": gale_entry_ts,
+            "entry_time": entry_time,
             "chart_path": signal.get("chart_path"),
             "level": 1,
-            "amount": round(amount * multiplier, 2),
+            "amount": amount,
             "status": "pending",
             "mode": signal.get("mode", "paper"),
             "reason": f"gale de {signal_id}",
@@ -448,6 +508,12 @@ class Scanner:
             {"parent": signal_id, "gale": gale_id, "amount": gale["amount"],
              "entry_ts": gale["entry_ts"]},
         )
+        if delayed:
+            # Se deja constancia de por qué la G1 no entró en la vela inmediata.
+            self.store.log_event(
+                "gale_delayed",
+                {"parent": signal_id, "gale": gale_id, "entry_ts": gale["entry_ts"]},
+            )
         self.on_event("gale_created", {"parent": signal_id, "gale": gale_id})
         gale["id"] = gale_id
         return

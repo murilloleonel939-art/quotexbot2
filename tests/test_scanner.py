@@ -7,6 +7,7 @@ forma que `chart_notification/get` de Quotex.
 from __future__ import annotations
 
 import copy
+import json
 import time
 
 import pytest
@@ -89,6 +90,8 @@ class FakeMarket:
         self._instruments = [INSTRUMENT_ROW] if instruments is None else instruments
         self.chart_calls: list[str] = []
         self.fail_assets: set[str] = set()
+        # Buffer en vivo del bridge: ticks `[ts, price]` (formato de `liveTicks`).
+        self.live_ticks: dict[str, list] = {}
 
     def instruments(self):
         return self._instruments
@@ -98,6 +101,9 @@ class FakeMarket:
         if asset in self.fail_assets:
             raise RuntimeError(f"bridge caído para {asset}")
         return copy.deepcopy(self.payloads[asset])
+
+    def ticks(self, asset: str):
+        return copy.deepcopy(self.live_ticks.get(asset, []))
 
 
 def make_scanner(tmp_path, payloads, *, clock_time=None, instruments=None, overrides=None):
@@ -194,7 +200,9 @@ def test_cycle_respects_risk_limits(tmp_path):
     scanner, store, _, _, _ = make_scanner(
         tmp_path, payloads, overrides={"risk": {"max_ops_per_day": 1}}
     )
-    store.add_signal({"asset": "X_otc", "direction": "CALL", "base": 70, "confirmacion": 75, "created_at": time.time()})
+    # Resuelta a propósito: con una pendiente el ciclo ni barre (una operación a
+    # la vez), así que aquí se prueba el corte por número de operaciones.
+    store.add_signal({"asset": "X_otc", "direction": "CALL", "base": 70, "confirmacion": 75, "created_at": time.time(), "status": "resolved"})
     result = scanner.cycle()
     assert result.emitted is False
     assert result.reason == "limite_operaciones_dia"
@@ -207,28 +215,69 @@ def test_cycle_without_assets(tmp_path):
     assert result.reason == "sin_activos"
 
 
-def test_martingale_increases_amount_after_loss(tmp_path):
+def test_cycle_no_emite_si_hay_una_operacion_pendiente(tmp_path):
+    """Una operación a la vez: con una pendiente no se barre ni se emite."""
+    payloads = {"TEST_otc": payload_from(pattern(12, 3))}
+    scanner, store, market, events, now = make_scanner(tmp_path, payloads)
+    pending_id = store.add_signal(
+        {
+            "asset": "X_otc",
+            "direction": "CALL",
+            "base": 70,
+            "confirmacion": 75,
+            "created_at": now[0],
+            "entry_ts": int(now[0]) + 60,
+            "amount": 1.0,
+            # Explícito: `add_signal` graba NULL si no se pasa `status`.
+            "status": "pending",
+        }
+    )
+
+    result = scanner.cycle()
+
+    assert result.emitted is False
+    assert result.scanned == 0
+    assert result.reason == "operacion_pendiente"
+    assert result.signal is None
+    # No se consultó el mercado y no se creó ninguna fila nueva.
+    assert market.chart_calls == []
+    assert [row["id"] for row in store.list_signals()] == [pending_id]
+    waiting = [data for kind, data in events if kind == "phase" and data.get("phase") == "waiting"]
+    assert waiting and waiting[0]["reason"] == "operacion_pendiente"
+    assert waiting[0]["asset"] == "X_otc"
+
+
+def test_el_barrido_emite_siempre_la_entrada_base(tmp_path):
+    """Tras LOSS previos la señal de análisis NO nace marcada G1 al doble.
+
+    Antes se grababa el importe de `risk.evaluate`, que cuenta las pérdidas
+    consecutivas: después de LOSS+LOSS la señal salía `level: 1` y al doble, y la
+    G1 real volvía a doblar sobre ese importe. La escalera es sólo de la G1, que
+    es una fila aparte.
+    """
     payloads = {"TEST_otc": payload_from(pattern(12, 3))}
     scanner, store, _, _, _ = make_scanner(
         tmp_path,
         payloads,
         overrides={"risk": {"martingale": True, "martingale_levels": 2, "entry_amount": 1.0}},
     )
-    signal_id = store.add_signal(
-        {
-            "asset": "X_otc",
-            "direction": "CALL",
-            "base": 70,
-            "confirmacion": 75,
-            "created_at": time.time(),
-            "amount": 1.0,
-        }
-    )
-    store.resolve_signal(signal_id, "LOSS", 1.0)
+    for _ in range(2):
+        signal_id = store.add_signal(
+            {
+                "asset": "X_otc",
+                "direction": "CALL",
+                "base": 70,
+                "confirmacion": 75,
+                "created_at": time.time(),
+                "amount": 1.0,
+            }
+        )
+        store.resolve_signal(signal_id, "LOSS", 1.0)
+
     result = scanner.cycle()
     assert result.emitted is True
-    assert result.signal["level"] == 1
-    assert result.signal["amount"] == 2.0
+    assert result.signal["level"] == 0
+    assert result.signal["amount"] == 1.0
 
 
 @pytest.mark.parametrize(
@@ -298,6 +347,48 @@ def test_resolve_waits_for_grace_after_close(tmp_path):
 
     now[0] = closed_at + 25  # pasado el margen
     assert scanner.resolve_pending() != []
+
+
+def test_resolve_con_ticks_del_bridge_no_espera_el_margen(tmp_path):
+    """Con los ticks del bridge cubriendo el minuto se resuelve al cerrar la vela.
+
+    El margen `resolve_grace` sólo hace falta para las velas del servidor. Antes
+    se esperaba siempre y la G1 nacía con su vela ya empezada o terminada.
+    """
+    candles = pattern(12, 3)  # CALL
+    scanner, store, market, events, now = make_scanner(
+        tmp_path, {"TEST_otc": payload_from(candles)}
+    )
+    signal = scanner.cycle().signal
+    entry_ts = int(signal["entry_ts"])
+
+    # El servidor todavía no publicó la vela de la operación: sólo hay ticks, en
+    # el formato de 2 elementos que entrega `liveTicks` del bridge.
+    payload = payload_from(candles[:-1])
+    payload["history"] = []
+    market.payloads["TEST_otc"] = payload
+    market.live_ticks["TEST_otc"] = [
+        [entry_ts - 59, 100.0],   # cierre de la vela previa (misma fuente)
+        [entry_ts + 1, 100.0],
+        [entry_ts + 40, 100.2],
+        [entry_ts + 59, 100.4],   # último tick del minuto (casi el cierre)
+        [entry_ts + 61, 100.5],   # ya del minuto siguiente: el minuto está cerrado
+    ]
+
+    # 2 s después del cierre: dentro del margen del servidor (8 s), así que con
+    # la lógica anterior esta llamada no resolvía nada.
+    now[0] = entry_ts + 62
+    resolved = scanner.resolve_pending()
+
+    assert len(resolved) == 1
+    assert resolved[0]["status"] == "resolved"
+    assert resolved[0]["outcome"] == "WIN"
+    assert resolved[0]["exit_price"] == pytest.approx(100.4)
+    assert resolved[0]["entry_ref"] == pytest.approx(100.0)
+    # La vela de la operación salió de los ticks, no del servidor (que aún no la
+    # tenía): queda registrada la fuente en el evento `outcome`.
+    outcomes = [e for e in store.recent_events(limit=20) if e["kind"] == "outcome"]
+    assert outcomes and json.loads(outcomes[0]["data"])["source"] == "ticks"
 
 
 def test_stuck_signal_becomes_unresolved_not_pending_forever(tmp_path):
@@ -525,6 +616,37 @@ def test_resolve_falls_back_to_ticks_only_when_minute_complete(tmp_path):
     assert resolved[0]["exit_price"] == pytest.approx(100.4)
 
 
+def test_log_outcome_dice_la_fuente_real_cuando_estan_las_dos(tmp_path):
+    """Con ticks completos y vela del servidor a la vez, el log debe decir `ticks`.
+
+    Antes se deducía la fuente por "¿tiene el servidor esa vela?", así que en este
+    caso el evento `outcome` decía `server` aunque el cierre viniera de los ticks.
+    """
+    candles = pattern(12, 3)  # CALL
+    scanner, store, market, _, now = make_scanner(tmp_path, {"TEST_otc": payload_from(candles)})
+    signal = scanner.cycle().signal
+    entry_ts = int(signal["entry_ts"])
+
+    # El servidor ya publicó la vela de la operación… con un cierre distinto del
+    # de los ticks (que cubren el minuto completo y por eso mandan).
+    payload = payload_from(candles + [make_candle(entry_ts, 100.0, 100.4)])
+    payload["history"] = []
+    market.payloads["TEST_otc"] = payload
+    market.live_ticks["TEST_otc"] = [
+        [entry_ts - 59, 100.0],
+        [entry_ts + 1, 100.0],
+        [entry_ts + 40, 100.2],
+        [entry_ts + 59, 100.4],
+        [entry_ts + 61, 100.5],
+    ]
+    now[0] = entry_ts + 62
+
+    resolved = scanner.resolve_pending()
+    assert len(resolved) == 1
+    outcomes = [e for e in store.recent_events(limit=20) if e["kind"] == "outcome"]
+    assert outcomes and json.loads(outcomes[0]["data"])["source"] == "ticks"
+
+
 def test_resolve_waits_when_ticks_do_not_cover_the_minute(tmp_path):
     """Con ticks incompletos no se resuelve: el último tick no es el cierre."""
     candles = pattern(12, 3)
@@ -563,6 +685,7 @@ def test_win_no_abre_martingala(tmp_path):
 
 
 def test_loss_abre_martingala_al_doble(tmp_path):
+    """La G1 es una fila aparte, al doble de la entrada base."""
     _, store, _, _, signal, entry_ts = _resolve_with(tmp_path, 12, 100.0, 99.5)  # CALL pierde
     rows = sorted(store.list_signals(limit=10), key=lambda r: r["id"])
     assert len(rows) == 2
@@ -570,9 +693,151 @@ def test_loss_abre_martingala_al_doble(tmp_path):
     assert parent["outcome"] == "LOSS"
     assert gale["level"] == 1
     assert gale["parent_id"] == parent["id"]
-    assert gale["entry_ts"] == entry_ts + 60          # vela siguiente
-    assert gale["amount"] == pytest.approx(parent["amount"] * 2)
+    # La resolución llega 20 s después del inicio de la vela siguiente (más de
+    # `GALE_MAX_LATE` = 15 s): la G1 salta a la siguiente alineada al minuto
+    # (ventana de 40 s).
+    assert gale["entry_ts"] == entry_ts + 120
+    assert gale["entry_ts"] % 60 == 0
+    assert gale["amount"] == pytest.approx(2.0)
     assert gale["status"] == "pending"
+
+
+def test_g1_en_la_vela_inmediata_con_resolucion_puntual(tmp_path):
+    """Resolución al cerrar la vela (ticks en vivo): la G1 entra en la siguiente.
+
+    La resolución no puede llegar antes del cierre de la vela, así que la G1
+    nace siempre con su vela ya empezada. Mientras pasen menos de `GALE_MAX_LATE`
+    segundos desde ese inicio, se acepta la vela inmediata y no se desplaza.
+    """
+    candles = pattern(12, 3)  # CALL
+    scanner, store, market, _, now = make_scanner(
+        tmp_path,
+        {"TEST_otc": payload_from(candles)},
+        overrides={"risk": {"martingale": True, "martingale_levels": 1, "entry_amount": 1.0}},
+    )
+    signal = scanner.cycle().signal
+    parent_entry = int(signal["entry_ts"])
+
+    # El servidor aún no publicó la vela de la operación: se resuelve con los
+    # ticks de 2 elementos del bridge, y la CALL pierde (100.0 -> 99.5).
+    payload = payload_from(candles[:-1])
+    payload["history"] = []
+    market.payloads["TEST_otc"] = payload
+    market.live_ticks["TEST_otc"] = [
+        [parent_entry - 59, 100.0],   # cierre de la vela previa (misma fuente)
+        [parent_entry + 1, 100.0],
+        [parent_entry + 40, 99.7],
+        [parent_entry + 59, 99.5],    # último tick del minuto
+        [parent_entry + 61, 99.6],    # ya del minuto siguiente: minuto cerrado
+    ]
+
+    now[0] = parent_entry + 62        # 2 s después de que empiece la vela de la G1
+    assert len(scanner.resolve_pending()) == 1
+
+    gale = sorted(store.list_signals(limit=10), key=lambda r: r["id"])[1]
+    assert gale["parent_id"] == signal["id"]
+    assert gale["entry_ts"] == parent_entry + 60      # la vela inmediata, sin desplazar
+    assert gale["entry_ts"] % 60 == 0
+    assert not [e for e in store.recent_events(limit=20) if e["kind"] == "gale_delayed"]
+
+
+def test_g1_importe_desde_la_entrada_base_no_del_padre(tmp_path):
+    """El importe de la G1 sale de `entry_amount · multiplicador`, no del padre.
+
+    Si el padre quedó grabado al doble (lo que hacía `risk.evaluate`), doblar
+    sobre su importe daba 4x y se saltaba `martingale_levels`.
+    """
+    scanner, store, _, _, now = make_scanner(
+        tmp_path,
+        {"TEST_otc": payload_from(pattern(12, 3))},
+        overrides={"risk": {"martingale": True, "martingale_levels": 1, "entry_amount": 1.0}},
+    )
+    entry_ts = int(now[0]) + 60
+    parent_id = store.add_signal(
+        {
+            "asset": "X_otc",
+            "direction": "CALL",
+            "base": 70,
+            "confirmacion": 75,
+            "created_at": now[0],
+            "entry_ts": entry_ts,
+            "entry_time": "12:00",
+            "amount": 4.0,  # padre ya doblado: NO debe propagarse
+            "level": 0,
+        }
+    )
+    # Se resuelve antes de que empiece la vela de la G1: queda ventana de sobra.
+    now[0] = entry_ts + 40
+    scanner._apply_martingale(store.get_signal(parent_id), "LOSS")
+
+    rows = sorted(store.list_signals(limit=10), key=lambda r: r["id"])
+    assert len(rows) == 2
+    gale = rows[1]
+    assert gale["level"] == 1
+    assert gale["amount"] == pytest.approx(2.0)      # 1.0 · 2, no 4.0 · 2
+    assert gale["entry_ts"] == entry_ts + 60         # vela siguiente con ventana
+    assert gale["status"] == "pending"
+    assert gale["parent_id"] == parent_id
+    assert gale["notes"] == "martingala G1"
+
+
+@pytest.mark.parametrize(
+    "risk_overrides",
+    [
+        {"martingale": False, "martingale_levels": 1},
+        {"martingale": True, "martingale_levels": 0},
+    ],
+)
+def test_sin_martingala_el_ciclo_cierra_en_loss(tmp_path, risk_overrides):
+    """Sin martingala o con 0 niveles no se crea G1: el ciclo cierra como LOSS."""
+    candles = pattern(12, 3)  # CALL
+    scanner, store, market, _, now = make_scanner(
+        tmp_path,
+        {"TEST_otc": payload_from(candles)},
+        overrides={"risk": {**risk_overrides, "entry_amount": 1.0}},
+    )
+    signal = scanner.cycle().signal
+    entry_ts = int(signal["entry_ts"])
+    prev = make_candle(entry_ts - 60, 100.0, 100.0)
+    cur = make_candle(entry_ts, 100.0, 99.5)  # CALL pierde
+    market.payloads["TEST_otc"] = payload_from(candles + [prev, cur])
+    now[0] = entry_ts + 80
+    assert len(scanner.resolve_pending()) == 1
+
+    rows = store.list_signals(limit=10)
+    assert len(rows) == 1
+    assert rows[0]["outcome"] == "LOSS"
+    assert rows[0]["cycle_outcome"] == "LOSS"
+
+
+def test_g1_desplazada_cuando_la_resolucion_llega_tarde(tmp_path):
+    """Resolución tardía: la G1 entra en una vela futura y se registra el motivo."""
+    candles = pattern(12, 3)  # CALL
+    scanner, store, market, _, now = make_scanner(
+        tmp_path,
+        {"TEST_otc": payload_from(candles)},
+        overrides={"risk": {"martingale": True, "martingale_levels": 1, "entry_amount": 1.0}},
+    )
+    signal = scanner.cycle().signal
+    entry_ts = int(signal["entry_ts"])
+    prev = make_candle(entry_ts - 60, 100.0, 100.0)
+    cur = make_candle(entry_ts, 100.0, 99.5)  # CALL pierde
+    market.payloads["TEST_otc"] = payload_from(candles + [prev, cur])
+
+    now[0] = entry_ts + 130  # muy tarde: la vela inmediata ya empezó hace rato
+    assert len(scanner.resolve_pending()) == 1
+
+    gale = sorted(store.list_signals(limit=10), key=lambda r: r["id"])[1]
+    assert gale["entry_ts"] % 60 == 0                  # alineada al minuto
+    assert gale["entry_ts"] > now[0]                   # vela futura
+    assert gale["entry_ts"] - now[0] >= 5              # con ventana para entrar
+    assert gale["entry_time"] == time.strftime("%H:%M", time.gmtime(gale["entry_ts"]))
+    delayed = [e for e in store.recent_events(limit=20) if e["kind"] == "gale_delayed"]
+    assert delayed
+    payload = json.loads(delayed[0]["data"])
+    assert payload["parent"] == gale["parent_id"]
+    assert payload["gale"] == gale["id"]
+    assert payload["entry_ts"] == gale["entry_ts"]
 
 
 def test_gale_win_cierra_el_ciclo_como_win(tmp_path):
@@ -581,12 +846,11 @@ def test_gale_win_cierra_el_ciclo_como_win(tmp_path):
     rows = sorted(store.list_signals(limit=10), key=lambda r: r["id"])
     gale = rows[1]
 
-    # La martingala se resuelve en la vela siguiente y gana.
-    payload = dict(market.payloads["TEST_otc"])
-    payload["candles"] = payload["candles"] + [
-        [gale["entry_ts"], 99.5, 100.2, 100.2, 99.5, 1.0, gale["entry_ts"] + 59]
-    ]
-    market.payloads["TEST_otc"] = payload
+    # La martingala se resuelve en su vela (desplazada) y gana.
+    candles = pattern(12, 3)
+    filler = make_candle(gale["entry_ts"] - 60, 99.5, 99.5)
+    gale_candle = make_candle(gale["entry_ts"], 99.5, 100.2)
+    market.payloads["TEST_otc"] = payload_from(candles + [filler, gale_candle])
     now[0] = gale["entry_ts"] + 80
     scanner.resolve_pending()
 
@@ -597,11 +861,10 @@ def test_gale_win_cierra_el_ciclo_como_win(tmp_path):
 def test_gale_loss_cierra_el_ciclo_como_loss(tmp_path):
     scanner, store, market, now, signal, entry_ts = _resolve_with(tmp_path, 12, 100.0, 99.5)
     gale = sorted(store.list_signals(limit=10), key=lambda r: r["id"])[1]
-    payload = dict(market.payloads["TEST_otc"])
-    payload["candles"] = payload["candles"] + [
-        [gale["entry_ts"], 99.5, 99.0, 99.6, 99.0, 1.0, gale["entry_ts"] + 59]
-    ]
-    market.payloads["TEST_otc"] = payload
+    candles = pattern(12, 3)
+    filler = make_candle(gale["entry_ts"] - 60, 99.5, 99.5)
+    gale_candle = make_candle(gale["entry_ts"], 99.5, 99.0)
+    market.payloads["TEST_otc"] = payload_from(candles + [filler, gale_candle])
     now[0] = gale["entry_ts"] + 80
     scanner.resolve_pending()
     assert store.get_signal(gale["id"])["outcome"] == "LOSS"

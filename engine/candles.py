@@ -6,8 +6,9 @@ Modelo de **una sola petición** (`SPEC_CONSTRUCCION.md` §4.1):
 2. Cada fila es `[from, open, close, high, low, volume, to]`. OJO: el orden es
    `open, close, high, low` — **NO es OHLC**. Mapear mal arruina todo.
 3. Los `history` traen ~10 minutos de ticks `[ts, price, dir]` (o
-   `[asset, ts, price, dir]`). Con ellos se reconstruyen las velas de los
-   últimos minutos, que **sobrescriben** las del servidor.
+   `[asset, ts, price, dir]`; el buffer en vivo del bridge entrega `[ts, price]`).
+   Con ellos se reconstruyen las velas de los últimos minutos, que
+   **sobrescriben** las del servidor.
 4. Se devuelven las 15 últimas velas **cerradas** + la vela en formación.
 
 No se persiste ningún estado: cada análisis parte de una petición nueva.
@@ -136,7 +137,27 @@ def _tick_parts(tick: Sequence) -> tuple[float, float] | None:
     if len(tick) == 3:
         # [ts, price, dir]
         return _num(tick[0], "tick.ts"), _num(tick[1], "tick.price")
+    if len(tick) == 2:
+        # [ts, price]: formato del buffer en vivo del bridge (`liveTicks` de
+        # `bridge/stream.js`). Antes se descartaba y la resolución de la señal
+        # caía siempre en las velas del servidor, que llegan 3-5 min tarde.
+        return _num(tick[0], "tick.ts"), _num(tick[1], "tick.price")
     return None
+
+
+def tick_time(tick: Sequence) -> float | None:
+    """Timestamp de un tick, aceptando los formatos 2, 3 y 4.
+
+    Existe para que el escáner no repita `float(t[0])`: ese acceso asumía que el
+    timestamp era siempre el primer campo y fallaba con los ticks
+    `[asset, ts, price, dir]`. Devuelve `None` en vez de lanzar porque un tick
+    corrupto del stream no debe tumbar la resolución de la operación.
+    """
+    try:
+        parts = _tick_parts(tick)
+    except CandleError:
+        return None
+    return None if parts is None else parts[0]
 
 
 def rebuild_from_ticks(
