@@ -309,3 +309,27 @@ def test_prune_charts_no_repite_antes_de_diez_minutos(tmp_path):
 
     assert old.exists()              # todavía no toca purgar
     assert store.events == []
+
+
+def test_on_event_asset_skipped_no_duplica_log_ni_pisa_last_error():
+    """El escáner es el único que registra `asset_skipped`; el servicio sólo publica."""
+    class StoreSinLog:
+        def __init__(self):
+            self.logged = []
+
+        def log_event(self, kind, data=None, limit=500):  # noqa: ARG002
+            self.logged.append((kind, data))
+
+    store = StoreSinLog()
+    service = EngineService(cfg=object(), store=store)
+    service.last_error = "error_previo"
+
+    service._on_event(
+        "asset_skipped", {"asset": "EURUSD_otc", "reason": "mercado_abierto", "real": "EURUSD"}
+    )
+
+    assert store.logged == []                    # no duplica la fila en `events`
+    assert service.last_error == "error_previo"  # no es un error: no pisa el último
+    events = service.bus.drain()
+    assert [e["type"] for e in events] == ["asset_skipped"]
+    assert events[0]["data"]["real"] == "EURUSD"

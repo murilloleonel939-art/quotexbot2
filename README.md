@@ -114,6 +114,15 @@ base: la escalera la lleva sólo la G1. El ciclo se cierra como `WIN`,
 `WIN_GALE` o `LOSS`, nunca por la entrada intermedia; con `martingale_levels: 1`
 no hay G2 y un fallo de la G1 cierra el ciclo como `LOSS`.
 
+**Filtro de OTC con su par real abierto**: si un OTC tiene contraparte real en
+`instruments/list` (`EURUSD_otc` → `EURUSD`) y el chart del real tiene actividad
+reciente (último tick <= 120 s, o última vela <= 240 s porque el servidor las
+publica 3-5 min tarde), ese OTC se **descarta** en ese barrido y se pasa al
+siguiente candidato (`asset_skipped`, motivo `mercado_abierto`). Sin datos o con
+el chart del real fallando se permite el OTC. Los OTC sin contraparte real
+(crypto y exóticos como `USDBDT_otc`) nunca se filtran. La sonda usa el cliente
+actual sin reconectar ni relanzar login y cachea el estado 300 s.
+
 ## Operación y estabilidad
 
 Lo que se arregló en los últimos días y está cubierto por pruebas:
@@ -127,6 +136,7 @@ Lo que se arregló en los últimos días y está cubierto por pruebas:
 | Sesión rechazada por el servidor | Se rehace el login. El SSID sólo se descarta cuando el rechazo es **explícito**. [comprobado] |
 | Operación pendiente | **Una a la vez**: con una señal `pending` no se emite otra; el motor espera su resultado (G1 incluida) antes de volver a barrer. |
 | PNG de `charts/` | Se purgan automáticamente pasadas **3 h** (`chart.prune_charts`); la limpieza corre al arrancar y como mucho cada 10 min, y registra `charts_pruned`. |
+| OTC con su par real abierto | Se descarta ese OTC en el barrido (`asset_skipped`) y se emite el siguiente candidato; crypto y exóticos sin contraparte siguen entrando. |
 
 ## Arranque
 

@@ -176,3 +176,56 @@ def test_market_reconnects_locally_before_relaunching(fake_bridge):
     assert got is client
     assert supervisor.restarts == 0
     assert client.connected is True
+
+
+def test_probe_chart_no_relanza_login_ni_reconecta():
+    """La sonda del filtro OTC jamás debe disparar login (tarda minutos)."""
+    from engine.service import BrokerMarket
+
+    class FakeClient:
+        connected = True
+
+        def __init__(self):
+            self.chart_calls = []
+
+        def chart(self, asset, period=60):
+            self.chart_calls.append((asset, period))
+            return {"asset": asset, "period": period, "candles": [], "history": []}
+
+    class FakeSupervisor:
+        cancelled = False
+
+        def __init__(self, client):
+            self.client = client
+
+        def restart_with_login(self):
+            raise AssertionError("probe_chart no debe relanzar login")
+
+        def ensure(self):
+            raise AssertionError("probe_chart no debe pedir cliente nuevo")
+
+        def restart_stream(self):
+            raise AssertionError("probe_chart no debe relanzar el stream")
+
+    client = FakeClient()
+    market = BrokerMarket(FakeSupervisor(client), lambda *a, **k: None)
+    payload = market.probe_chart("EURUSD")
+    assert payload["asset"] == "EURUSD"
+    assert client.chart_calls == [("EURUSD", 60)]
+
+    class DownClient:
+        connected = False
+
+        def chart(self, *a, **k):
+            raise AssertionError("desconectado: no se pide nada")
+
+    assert BrokerMarket(FakeSupervisor(DownClient()), lambda *a, **k: None).probe_chart("EURUSD") is None
+    assert BrokerMarket(FakeSupervisor(None), lambda *a, **k: None).probe_chart("EURUSD") is None
+
+    class BrokenClient:
+        connected = True
+
+        def chart(self, *a, **k):
+            raise RuntimeError("socket roto")
+
+    assert BrokerMarket(FakeSupervisor(BrokenClient()), lambda *a, **k: None).probe_chart("EURUSD") is None

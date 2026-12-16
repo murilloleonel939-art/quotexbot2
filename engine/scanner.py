@@ -28,7 +28,14 @@ from engine import chart as chart_mod
 from engine import indicators as ind
 from engine import risk as risk_mod
 from engine import scorer
-from engine.market import Instrument, parse_instruments, select_assets
+from engine.market import (
+    OTC_SUFFIX,
+    Instrument,
+    last_activity_ts,
+    market_is_open,
+    parse_instruments,
+    select_assets,
+)
 
 Event = Callable[[str, dict], None]
 
@@ -78,6 +85,8 @@ class Scanner:
         clock: Callable[[], float] = time.time,
         renderer: Callable[..., str] = chart_mod.render_signal_chart,
         should_stop: Callable[[], bool] | None = None,
+        market_probe: Callable[[str], dict | None] | None = None,
+        market_open_ttl: float = 300.0,
     ):
         self.cfg = cfg
         self.store = store
@@ -88,12 +97,25 @@ class Scanner:
         self.should_stop = should_stop or (lambda: False)
         self.clock = clock
         self.renderer = renderer
+        # Sonda del chart del par real (sin login). Si no se inyecta, se usa
+        # `market.chart` dentro de try/except (en pruebas con dobles).
+        self.market_probe = market_probe
+        # El estado del mercado real no cambia cada segundo: 300 s de cache
+        # evitan pedir el chart de la contraparte en cada barrido.
+        self.market_open_ttl = float(market_open_ttl)
+        self._market_open_cache: dict[str, tuple[float, bool]] = {}
+        # Símbolos reales de la última respuesta de `instruments/list`, de donde
+        # sale la contraparte real de cada OTC.
+        self._real_symbols: set[str] = set()
 
     # --- universo ---------------------------------------------------------
     def assets(self) -> list[Instrument]:
         engine_cfg = self.cfg.engine
         rows = self.market.instruments()
         instruments = parse_instruments(rows)
+        # Se guardan los reales de ESTA misma respuesta: pedir la lista otra vez
+        # por cada candidato sería duplicar peticiones al bridge.
+        self._real_symbols = {i.symbol for i in instruments if not i.is_otc}
         return select_assets(
             instruments,
             min_payout=float(engine_cfg.get("min_payout", 0) or 0),
@@ -126,9 +148,12 @@ class Scanner:
         )
         return Candidate(instrument=instrument, score=score, window=win)
 
-    def best_candidate(self, instruments: Sequence[Instrument]) -> tuple[Candidate | None, list[dict], int]:
+    def best_candidate(
+        self, instruments: Sequence[Instrument]
+    ) -> tuple[Candidate | None, list[dict], int, list[Candidate]]:
         best: Candidate | None = None
         summaries: list[dict] = []
+        emit_candidates: list[Candidate] = []
         scanned = 0
         total = len(instruments)
         for index, instrument in enumerate(instruments, start=1):
@@ -148,13 +173,76 @@ class Scanner:
             scanned += 1
             summaries.append(candidate.summary())
             if candidate.score.emit:
+                emit_candidates.append(candidate)
                 if best is None or (candidate.score.base, candidate.score.confirmacion) > (
                     best.score.base,
                     best.score.confirmacion,
                 ):
                     best = candidate
         summaries.sort(key=lambda s: (-s["base"], -s["confirmacion"], s["asset"]))
-        return best, summaries, scanned
+        emit_candidates.sort(
+            key=lambda c: (-c.score.base, -c.score.confirmacion, c.instrument.symbol)
+        )
+        return best, summaries, scanned, emit_candidates
+
+    # --- filtro de OTC con su par real abierto ----------------------------
+    def _otc_counterpart(self, symbol: str) -> str | None:
+        """Símbolo real de un OTC (`EURUSD_otc` → `EURUSD`) si existe.
+
+        Se preservan las mayúsculas: el listado del bróker trae los reales sin
+        sufijo y los OTC con `_otc`. Un OTC sin contraparte real (crypto,
+        exóticos como `USDBDT_otc`) devuelve `None` y nunca se filtra.
+        """
+        if not isinstance(symbol, str) or not symbol.lower().endswith(OTC_SUFFIX):
+            return None
+        real = symbol[: -len(OTC_SUFFIX)]
+        if not real or real not in self._real_symbols:
+            return None
+        return real
+
+    def _real_market_open(self, real_symbol: str) -> bool:
+        """True si el par real tiene actividad reciente (mercado abierto).
+
+        La frescura del chart es la única señal disponible (el listado no trae
+        flag de abierto). Se consulta con cache para no pedir el chart real en
+        cada barrido; sin datos o con la sonda fallando se considera CERRADO y
+        el OTC se permite, que es lo conservador.
+        """
+        now = self.clock()
+        cached = self._market_open_cache.get(real_symbol)
+        if cached is not None and 0 <= now - cached[0] < self.market_open_ttl:
+            return cached[1]
+
+        payload = None
+        error = ""
+        try:
+            if self.market_probe is not None:
+                payload = self.market_probe(real_symbol)
+            else:
+                period = int(self.cfg.engine.get("timeframe", 60) or 60)
+                payload = self.market.chart(real_symbol, period)
+        except Exception as exc:  # noqa: BLE001 - la sonda no tumba el barrido
+            payload = None
+            error = str(exc)
+        if not isinstance(payload, dict) or not payload:
+            self.on_event(
+                "market_probe_error",
+                {"asset": real_symbol, "error": error or "sin datos"},
+            )
+            is_open = False
+        else:
+            # Los ticks en vivo son casi inmediatos: 120 s de margen. Las velas
+            # del servidor llegan 3-5 min tarde, así que cuando la única señal
+            # son velas se da 240 s (si no, un par abierto con el chart del
+            # servidor aún sin la última vela parecería cerrado).
+            has_ticks = any(
+                candles_mod.tick_time(tick) is not None
+                for tick in (payload.get("history") or [])
+            )
+            max_age = 120.0 if has_ticks else 240.0
+            is_open = market_is_open(now, last_activity_ts(payload), max_age=max_age)
+        self._market_open_cache[real_symbol] = (now, is_open)
+        return is_open
 
     # --- ciclo ------------------------------------------------------------
     def cycle(self) -> CycleResult:
@@ -186,15 +274,41 @@ class Scanner:
             return CycleResult(emitted=False, scanned=0, reason=decision.reason)
 
         self.on_event("phase", {"phase": "analyzing", "total": len(instruments)})
-        best, summaries, scanned = self.best_candidate(instruments)
+        best, summaries, scanned, ranked = self.best_candidate(instruments)
         if best is None:
             self.on_event("phase", {"phase": "idle", "reason": "sin_candidato"})
             return CycleResult(
                 emitted=False, scanned=scanned, candidates=summaries, reason="sin_candidato"
             )
 
-        self.on_event("phase", {"phase": "confirming", "asset": best.instrument.symbol})
-        signal = self.emit(best, decision)
+        # Un OTC cuya contraparte real está cotizando se descarta y se pasa al
+        # siguiente candidato: el activo no se cambia, se elige otro.
+        chosen: Candidate | None = None
+        for candidate in ranked:
+            symbol = candidate.instrument.symbol
+            real = self._otc_counterpart(symbol)
+            if real is not None and self._real_market_open(real):
+                skipped = {
+                    "asset": symbol,
+                    "reason": "mercado_abierto",
+                    "real": real,
+                }
+                self.on_event("asset_skipped", skipped)
+                self.store.log_event("asset_skipped", skipped)
+                continue
+            chosen = candidate
+            break
+        if chosen is None:
+            self.on_event("phase", {"phase": "idle", "reason": "mercado_abierto"})
+            return CycleResult(
+                emitted=False,
+                scanned=scanned,
+                candidates=summaries,
+                reason="mercado_abierto",
+            )
+
+        self.on_event("phase", {"phase": "confirming", "asset": chosen.instrument.symbol})
+        signal = self.emit(chosen, decision)
         if signal is None:
             return CycleResult(
                 emitted=False, scanned=scanned, candidates=summaries, reason="sin_tiempo_entrada"

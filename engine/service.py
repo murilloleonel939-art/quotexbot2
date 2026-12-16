@@ -112,6 +112,27 @@ class BrokerMarket:
             self._on_event("bridge_error", {"error": str(exc), "asset": asset})
             return []
 
+    def probe_chart(self, asset: str, period: int = 60) -> dict | None:
+        """Lectura de chart que NO reconecta ni relanza login; `None` si falla.
+
+        La usa el filtro de "OTC con su par real abierto": es una comprobación
+        auxiliar. Con el `chart()` normal, un fallo del enlace dispara
+        `restart_with_login()` (minutos) y dejaría el barrido sin datos por una
+        sonda que sólo sirve para descartar un candidato. Aquí se usa el cliente
+        actual tal cual: sin cliente, desconectado o con error → `None`. Nunca
+        lanza, para que el escáner no se caiga por una sonda.
+        """
+        try:
+            if self.supervisor is not None and getattr(self.supervisor, "cancelled", False):
+                return None
+            client = self.supervisor.client if self.supervisor is not None else None
+            if client is None or not getattr(client, "connected", False):
+                return None
+            payload = client.chart(asset, period=period)
+            return payload if isinstance(payload, dict) else None
+        except Exception:  # noqa: BLE001 - sonda auxiliar: nunca tumba el ciclo
+            return None
+
 
 @dataclass
 class EngineService:
@@ -145,6 +166,9 @@ class EngineService:
         elif kind == "bridge_phase":
             self.bridge_phase = str(data.get("phase") or self.bridge_phase)
         elif kind in {"asset_error", "resolve_error", "bridge_error", "chart_error"}:
+            # `asset_skipped` no entra aquí: lo registra el escáner una sola vez
+            # (si se registrara también aquí quedaría duplicado en `events`) y
+            # no es un error, así que no debe pisar `last_error`.
             self.last_error = str(data.get("error") or "")
             self.store.log_event(kind, data)
         self.bus.publish(kind, data if isinstance(data, dict) else {"value": data})
@@ -166,6 +190,9 @@ class EngineService:
                 on_event=self._on_event,
                 # El barrido se corta en cuanto se pide parar.
                 should_stop=lambda: self._stop.is_set(),
+                # Sonda sin login: el filtro de OTC con su par real abierto no
+                # debe reconectar ni relanzar Chromium por un candidato.
+                market_probe=market.probe_chart,
             )
 
     def start(self) -> bool:

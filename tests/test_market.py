@@ -66,3 +66,56 @@ def test_select_assets_can_include_non_otc():
     rows = [ROW, NON_OTC]
     selected = market.select_assets(market.parse_instruments(rows), otc_only=False)
     assert len(selected) == 2
+
+
+# --- frescura del chart real (saber si el mercado está abierto) -----------
+
+
+def test_last_activity_ts_uses_fresh_tick_from_any_format():
+    payload = {
+        "period": 60,
+        "candles": [],
+        "history": [
+            [1_796_000_000, 1.10],                  # [ts, price] (bridge en vivo)
+            [1_796_000_015, 1.11, 1],                # [ts, price, dir]
+            ["EURUSD", 1_796_000_040, 1.12, 0],      # [asset, ts, price, dir]
+        ],
+    }
+    assert market.last_activity_ts(payload) == 1_796_000_040
+
+
+def test_last_activity_ts_falls_back_to_last_candle_to():
+    payload = {
+        "period": 60,
+        "candles": [[1_796_000_000, 1.1, 1.2, 1.3, 1.0, 5, 1_796_000_059]],
+        "history": [],
+    }
+    assert market.last_activity_ts(payload) == 1_796_000_059
+
+
+def test_last_activity_ts_uses_from_plus_period_when_to_missing():
+    payload = {"period": 60, "candles": [[1_796_000_000, 1.1, 1.2, 1.3, 1.0, 5]], "history": []}
+    assert market.last_activity_ts(payload) == 1_796_000_060
+
+
+def test_last_activity_ts_empty_or_invalid_payload_is_none():
+    assert market.last_activity_ts({}) is None
+    assert market.last_activity_ts({"history": [], "candles": []}) is None
+    assert market.last_activity_ts({"history": ["basura", [1]], "candles": [None, "x"]}) is None
+    assert market.last_activity_ts(None) is None
+    assert market.last_activity_ts("no-es-un-dict") is None
+
+
+def test_market_is_open_by_max_age():
+    now = 1_796_100_000.0
+    assert market.market_is_open(now, now - 1) is True
+    assert market.market_is_open(now, now - 119) is True
+    assert market.market_is_open(now, now - 120) is True       # límite inclusivo
+    assert market.market_is_open(now, now - 121) is False
+    assert market.market_is_open(now, now - 3600) is False     # tick de hace 1 h
+    assert market.market_is_open(now, None) is False           # sin datos
+    assert market.market_is_open(now, now + 2) is True         # reloj 2 s por detrás
+    assert market.market_is_open(now, now + 5) is True         # límite de tolerancia
+    assert market.market_is_open(now, now + 6) is False        # más allá del desfase
+    assert market.market_is_open(now, now + 30) is False       # reloj muy desfasado
+    assert market.market_is_open(now, now - 250, max_age=240) is False

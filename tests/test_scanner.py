@@ -82,6 +82,9 @@ def payload_from(candles: list[dict], pad: int = 12) -> dict:
 
 INSTRUMENT_ROW = [1, "TEST_otc", "TEST (OTC)", "currency", 3, 80, 60, 30, 3, 1, 0, 0, [], 0]
 OTHER_ROW = [2, "SLOW_otc", "SLOW (OTC)", "currency", 3, 78, 60, 30, 3, 1, 0, 0, [], 0]
+EURUSD_ROW = [3, "EURUSD", "EUR/USD", "currency", 2, 85, 60, 30, 3, 1, 0, 0, [], 0]
+EURUSD_OTC_ROW = [4, "EURUSD_otc", "EUR/USD (OTC)", "currency", 2, 82, 60, 30, 3, 1, 0, 0, [], 0]
+BTCUSD_OTC_ROW = [5, "BTCUSD_otc", "BTC/USD (OTC)", "cryptocurrency", 4, 79, 60, 30, 3, 1, 0, 0, [], 0]
 
 
 class FakeMarket:
@@ -106,7 +109,9 @@ class FakeMarket:
         return copy.deepcopy(self.live_ticks.get(asset, []))
 
 
-def make_scanner(tmp_path, payloads, *, clock_time=None, instruments=None, overrides=None):
+def make_scanner(
+    tmp_path, payloads, *, clock_time=None, instruments=None, overrides=None, market_probe=None
+):
     data = copy.deepcopy(DEFAULTS)
     data["app"]["charts_dir"] = str(tmp_path / "charts")
     data["app"]["data_dir"] = str(tmp_path / "data")
@@ -125,6 +130,7 @@ def make_scanner(tmp_path, payloads, *, clock_time=None, instruments=None, overr
         market,
         on_event=lambda kind, payload: events.append((kind, payload)),
         clock=lambda: now[0],
+        market_probe=market_probe,
     )
     return scanner, store, market, events, now
 
@@ -869,3 +875,202 @@ def test_gale_loss_cierra_el_ciclo_como_loss(tmp_path):
     scanner.resolve_pending()
     assert store.get_signal(gale["id"])["outcome"] == "LOSS"
     assert store.get_signal(signal["id"])["cycle_outcome"] == "LOSS"
+
+
+# --- filtro de OTC con su par real abierto --------------------------------
+
+
+def real_chart(now: float, age: float) -> dict:
+    """Chart del par real con su última actividad a `age` segundos de `now`."""
+    return {"asset": "EURUSD", "period": 60, "candles": [], "history": [[now - age, 1.1]]}
+
+
+class CountingProbe:
+    """Sonda falsa: devuelve el payload por símbolo y cuenta las llamadas."""
+
+    def __init__(self, payloads: dict[str, dict | None], fail: bool = False):
+        self.payloads = payloads
+        self.fail = fail
+        self.calls: list[str] = []
+
+    def __call__(self, asset: str):
+        self.calls.append(asset)
+        if self.fail:
+            raise RuntimeError("bridge caído en la sonda")
+        return self.payloads.get(asset)
+
+
+def test_otc_con_par_real_abierto_se_descarta_y_sigue_el_siguiente(tmp_path):
+    now_ts = float(BASE_TS + 15 * 60 + 5)
+    payloads = {
+        "EURUSD_otc": payload_from(pattern(13, 2)),   # mejor candidato
+        "BTCUSD_otc": payload_from(pattern(12, 3)),
+        "EURUSD": real_chart(now_ts, 10),             # par real cotizando ahora
+    }
+    probe = CountingProbe({"EURUSD": payloads["EURUSD"]})
+    scanner, store, market, events, now = make_scanner(
+        tmp_path,
+        payloads,
+        clock_time=now_ts,
+        instruments=[EURUSD_ROW, EURUSD_OTC_ROW, BTCUSD_OTC_ROW],
+        market_probe=probe,
+    )
+
+    result = scanner.cycle()
+
+    assert result.emitted is True
+    assert result.signal["asset"] == "BTCUSD_otc"
+    skipped = [data for kind, data in events if kind == "asset_skipped"]
+    assert skipped == [
+        {"asset": "EURUSD_otc", "reason": "mercado_abierto", "real": "EURUSD"}
+    ]
+    logged = [e for e in store.recent_events(limit=30) if e["kind"] == "asset_skipped"]
+    assert logged and json.loads(logged[0]["data"])["asset"] == "EURUSD_otc"
+    # Exactamente una fila por candidato descartado (el log lo hace sólo el
+    # escáner; si el servicio lo registrara también quedaría duplicada).
+    assert len(logged) == 1
+    assert probe.calls == ["EURUSD"]
+
+
+def test_otc_no_se_filtra_si_el_par_real_esta_viejo(tmp_path):
+    now_ts = float(BASE_TS + 15 * 60 + 5)
+    payloads = {
+        "EURUSD_otc": payload_from(pattern(13, 2)),
+        "EURUSD": real_chart(now_ts, 3600),          # ticks de hace 1 h
+    }
+    probe = CountingProbe({"EURUSD": payloads["EURUSD"]})
+    scanner, store, market, events, now = make_scanner(
+        tmp_path,
+        payloads,
+        clock_time=now_ts,
+        instruments=[EURUSD_ROW, EURUSD_OTC_ROW],
+        market_probe=probe,
+    )
+
+    result = scanner.cycle()
+
+    assert result.emitted is True
+    assert result.signal["asset"] == "EURUSD_otc"
+    assert not [kind for kind, _ in events if kind == "asset_skipped"]
+
+
+def test_otc_sin_contraparte_real_no_gasta_sonda(tmp_path):
+    """Crypto OTC (BTCUSD_otc sin BTCUSD en el listado) nunca se filtra."""
+    now_ts = float(BASE_TS + 15 * 60 + 5)
+    payloads = {"BTCUSD_otc": payload_from(pattern(12, 3))}
+    probe = CountingProbe({})
+    scanner, store, market, events, now = make_scanner(
+        tmp_path,
+        payloads,
+        clock_time=now_ts,
+        instruments=[BTCUSD_OTC_ROW],
+        market_probe=probe,
+    )
+
+    result = scanner.cycle()
+
+    assert result.emitted is True
+    assert result.signal["asset"] == "BTCUSD_otc"
+    assert probe.calls == []
+    assert "BTCUSD" not in market.chart_calls
+
+
+def test_probe_cache_no_repite_la_sonda_dentro_del_ttl(tmp_path):
+    now_ts = float(BASE_TS + 15 * 60 + 5)
+    payloads = {
+        "EURUSD_otc": payload_from(pattern(13, 2)),
+        "EURUSD": real_chart(now_ts, 10),
+    }
+    probe = CountingProbe({"EURUSD": payloads["EURUSD"]})
+    scanner, store, market, _, now = make_scanner(
+        tmp_path,
+        payloads,
+        clock_time=now_ts,
+        instruments=[EURUSD_ROW, EURUSD_OTC_ROW],
+        market_probe=probe,
+    )
+
+    first = scanner.cycle()
+    second = scanner.cycle()
+
+    assert first.emitted is False and first.reason == "mercado_abierto"
+    assert second.emitted is False and second.reason == "mercado_abierto"
+    assert probe.calls == ["EURUSD"]                  # una sola sonda
+    assert store.pending_signals() == []
+
+
+def test_sonda_que_falla_permite_el_otc(tmp_path):
+    now_ts = float(BASE_TS + 15 * 60 + 5)
+    payloads = {"EURUSD_otc": payload_from(pattern(13, 2))}
+    for index, probe in enumerate(
+        (
+            CountingProbe({}, fail=True),          # lanza
+            CountingProbe({}),                     # devuelve None
+        )
+    ):
+        scanner, store, market, events, now = make_scanner(
+            tmp_path / f"caso{index}",
+            payloads,
+            clock_time=now_ts,
+            instruments=[EURUSD_ROW, EURUSD_OTC_ROW],
+            market_probe=probe,
+        )
+        result = scanner.cycle()
+        assert result.emitted is True
+        assert result.signal["asset"] == "EURUSD_otc"
+        assert [kind for kind, _ in events if kind == "market_probe_error"]
+
+
+def test_todos_los_otc_con_mercado_abierto_no_emiten(tmp_path):
+    now_ts = float(BASE_TS + 15 * 60 + 5)
+    payloads = {
+        "EURUSD_otc": payload_from(pattern(13, 2)),
+        "EURUSD": real_chart(now_ts, 5),
+    }
+    probe = CountingProbe({"EURUSD": payloads["EURUSD"]})
+    scanner, store, market, events, now = make_scanner(
+        tmp_path,
+        payloads,
+        clock_time=now_ts,
+        instruments=[EURUSD_ROW, EURUSD_OTC_ROW],
+        market_probe=probe,
+    )
+
+    result = scanner.cycle()
+
+    assert result.emitted is False
+    assert result.reason == "mercado_abierto"
+    assert result.signal is None
+    idle = [
+        data for kind, data in events
+        if kind == "phase" and data.get("phase") == "idle"
+    ]
+    assert idle and idle[-1]["reason"] == "mercado_abierto"
+    assert store.pending_signals() == []
+
+
+def test_otc_se_filtra_con_solo_vela_reciente_del_par_real(tmp_path):
+    """Sin ticks, la última vela del real con `to` <= 240 s también indica abierto."""
+    now_ts = float(BASE_TS + 15 * 60 + 5)
+    payloads = {"EURUSD_otc": payload_from(pattern(13, 2))}
+    real = {
+        "asset": "EURUSD",
+        "period": 60,
+        "history": [],
+        "candles": [[now_ts - 260, 1.1, 1.1, 1.1, 1.1, 1, now_ts - 200]],
+    }
+    probe = CountingProbe({"EURUSD": real})
+    scanner, store, market, events, now = make_scanner(
+        tmp_path,
+        payloads,
+        clock_time=now_ts,
+        instruments=[EURUSD_ROW, EURUSD_OTC_ROW],
+        market_probe=probe,
+    )
+
+    result = scanner.cycle()
+
+    # 200 s > 120 s (margen de ticks) pero <= 240 s (margen de velas): abierto.
+    assert result.emitted is False
+    assert result.reason == "mercado_abierto"
+    assert probe.calls == ["EURUSD"]
