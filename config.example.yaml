@@ -19,7 +19,7 @@ engine:
   window: 15                     # velas cerradas evaluadas
   min_base: 66.67                # umbral de emisión: 10 de 15 velas
   min_payout: 0                  # payout mínimo del activo (%)
-  max_assets: 20                 # activos por barrido (0 = todos los OTC)
+  max_assets: 40                 # activos por barrido (0 = todos los OTC)
   asset_classes: ["cryptocurrency", "currency", "commodity", "stock"]
   excluded_assets: []
   scan_interval: 60

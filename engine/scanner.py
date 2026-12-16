@@ -119,7 +119,7 @@ class Scanner:
         return select_assets(
             instruments,
             min_payout=float(engine_cfg.get("min_payout", 0) or 0),
-            max_assets=int(engine_cfg.get("max_assets", 20) or 0),
+            max_assets=int(engine_cfg.get("max_assets", 40) or 0),
             excluded=engine_cfg.get("excluded_assets") or [],
             classes=engine_cfg.get("asset_classes") or [],
         )

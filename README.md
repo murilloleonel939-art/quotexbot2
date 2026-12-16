@@ -200,7 +200,7 @@ API. Claves principales:
 |---|---|
 | `engine.min_base` | Umbral de emisión. `66.67` = 10 de 15 velas. |
 | `engine.min_payout` | Descarta activos con payout bajo. |
-| `engine.max_assets` | Activos por barrido (20 por defecto; `0` = todos los OTC). |
+| `engine.max_assets` | Activos por barrido (40 por defecto; `0` = todos los OTC). |
 | `engine.excluded_assets` | Lista negra de símbolos. |
 | `engine.adx_approx` | Marca el ADX como aproximado en la UI. |
 | `risk.entry_amount`, `risk.martingale*` | Importe y escalera (`entry · multiplicador^nivel`, máx. 10 niveles). |
@@ -287,7 +287,7 @@ Qué cubren:
    señal. Las estadísticas de ciclos usan un **payout fijo del 85 %**; el cálculo
    de riesgo agregado suma/resta el importe 1:1. Son cifras orientativas.
 7. **Universo del barrido.** [pendiente] Se barren los OTC ordenados por payout
-   hasta `max_assets` (20 por defecto). El recorte exacto del original (18–19
+   hasta `max_assets` (40 por defecto). El recorte exacto del original (18–19
    activos) no se determinó.
 8. **Entrada en la vela siguiente.** [comprobado] En 44/50 señales capturadas el
    original entraba en `velas[15].from + 60`; en 6, en `+120` (el cálculo cruzó el

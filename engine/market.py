@@ -91,7 +91,7 @@ def select_assets(
     instruments: Iterable[Instrument],
     *,
     min_payout: float = 0.0,
-    max_assets: int = 20,
+    max_assets: int = 40,
     excluded: Iterable[str] | None = None,
     classes: Iterable[str] | None = None,
     otc_only: bool = True,

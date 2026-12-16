@@ -38,7 +38,10 @@ DEFAULTS: dict[str, Any] = {
         "window": 15,
         "min_base": 66.67,
         "min_payout": 0,
-        "max_assets": 20,
+        # Activos OTC por barrido. 40 cubre divisas + metales + crypto OTC: con
+        # 20, durante la sesión de mercados los 20 de mayor payout son los OTC
+        # con su par real abierto y el filtro los descarta todos.
+        "max_assets": 40,
         "asset_classes": ["cryptocurrency", "currency", "commodity", "stock"],
         "excluded_assets": [],
         "scan_interval": 60,
